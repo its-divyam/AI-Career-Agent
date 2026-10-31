@@ -100,7 +100,15 @@ export const api = {
       }),
   },
   health: {
-    check: () => request<{ status: string }>("/health"),
+    // /health is mounted at the app root, NOT under /api/v1.
+    check: () =>
+      fetch("/health").then((res) => {
+        if (!res.ok) throw new Error("Health check failed");
+        return res.json() as Promise<{
+          status: string;
+          components?: Record<string, string>;
+        }>;
+      }),
   },
   jobs: {
     list: () =>
@@ -121,6 +129,45 @@ export const api = {
         raw_description: string | null;
         structured_requirements: { skills?: string[] } | null;
       }>(`/jobs/${id}`),
+    searchExternal: (params: {
+      keywords?: string;
+      location?: string;
+      sources?: string[];
+      limit?: number;
+    }) =>
+      request<{
+        results: {
+          source: string;
+          external_id: string;
+          title: string;
+          company: string | null;
+          location: string | null;
+          description: string | null;
+          url: string | null;
+          posted_at: string | null;
+        }[];
+        errors: Record<string, string>;
+      }>("/jobs/external/search", {
+        method: "POST",
+        body: JSON.stringify({
+          keywords: params.keywords ?? "",
+          location: params.location ?? "",
+          sources: params.sources ?? null,
+          limit: params.limit ?? 10,
+        }),
+      }),
+    importExternal: (job: {
+      source: string;
+      external_id: string;
+      title: string;
+      company?: string | null;
+      location?: string | null;
+      description?: string | null;
+    }) =>
+      request<{ job_id: string }>("/jobs/external/import", {
+        method: "POST",
+        body: JSON.stringify(job),
+      }),
   },
   matches: {
     list: () =>
@@ -183,6 +230,19 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify(patch),
       }),
+    draft: (id: string) =>
+      request<{
+        task_id: string;
+        status: string;
+        result?: {
+          application_id: string;
+          status: string;
+          method: string;
+          draft_cover_letter: string;
+          draft_resume: Record<string, unknown>;
+        };
+        error?: string | null;
+      }>(`/applications/${id}/draft`, { method: "POST" }),
   },
   tasks: {
     skillGap: (resumeId: string, targetRole: string) =>
@@ -206,5 +266,30 @@ export const api = {
         result?: Record<string, unknown>;
         error?: string | null;
       }>(`/tasks/${taskId}`),
+  },
+  reports: {
+    generate: () =>
+      request<{
+        report_id: string;
+        week_start: string;
+        metrics: Record<string, unknown>;
+        markdown: string;
+        created_at: string | null;
+      }>("/reports/weekly/generate", { method: "POST" }),
+    latest: () =>
+      request<{
+        report_id: string;
+        week_start: string;
+        metrics: Record<string, unknown>;
+        markdown: string;
+        created_at: string | null;
+      }>("/reports/weekly/latest"),
+    list: () =>
+      request<{
+        report_id: string;
+        week_start: string;
+        metrics: Record<string, unknown> | null;
+        created_at: string | null;
+      }[]>("/reports/weekly"),
   },
 };

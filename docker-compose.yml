@@ -68,7 +68,8 @@ services:
         condition: service_started
     volumes:
       - ./backend:/app
-    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    # -B embeds Celery beat so weekly progress reports fire on schedule.
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -B
 
   web:
     build:

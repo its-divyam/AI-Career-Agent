@@ -10,14 +10,12 @@ because Redis is missing.
 """
 
 import uuid
-from urllib.parse import urlparse
 
 from celery.result import AsyncResult
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.database import get_db
 from app.models.resume import Resume
 from app.models.user import User
@@ -26,25 +24,13 @@ from app.services.analysis import run_and_persist_analysis
 from app.services.matching import run_and_persist_matches
 from app.tasks.analysis_tasks import analyze_resume_task, match_jobs_task
 from app.tasks.celery_app import celery_app
+from app.utils.broker import broker_reachable
 from app.utils.dependencies import get_current_user
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-
-def _broker_reachable(timeout: float = 2.0) -> bool:
-    """Fast TCP pre-flight so a dead broker means instant sync fallback."""
-    import socket
-
-    parts = urlparse(settings.REDIS_URL)
-    if parts.scheme not in ("redis", "rediss"):
-        return True
-    try:
-        with socket.create_connection(
-            (parts.hostname or "localhost", parts.port or 6379), timeout=timeout
-        ):
-            return True
-    except OSError:
-        return False
+# Re-exported for backwards compatibility with earlier call sites/tests.
+_broker_reachable = broker_reachable
 
 
 async def _require_parsed_resume(db: AsyncSession, user_id: str, resume_id: str) -> None:

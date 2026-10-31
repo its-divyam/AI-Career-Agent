@@ -9,9 +9,9 @@
 
 ## Abstract
 
-The modern job market presents a multifaceted challenge for job seekers, requiring coordinated efforts across resume analysis, skill-gap identification, job matching, and tailored application drafting. Existing tools address only isolated fragments of this workflow, leaving users to manually bridge the gaps. This paper presents **Skillgraph**, an AI-powered career assistant platform that integrates resume parsing, skill-gap analysis, job matching, and application lifecycle management into a unified, transparent pipeline. The system employs a multi-agent architecture orchestrated via LangGraph, with four specialized agents — Resume Agent, Skill Agent, Job Researcher Agent, and Application Agent — coordinated through a stateful graph with branching and retry capabilities. A Retrieval-Augmented Generation (RAG) system using ChromaDB indexes personal career knowledge to ground generated content in actual user experience. The platform enforces a mandatory human-in-the-loop approval gate at every critical decision point, ensuring no application is submitted without explicit user consent. Built on FastAPI (backend), Next.js 15 (frontend), SQLAlchemy async ORM, Celery for background processing, and Ollama for local LLM inference, Skillgraph demonstrates how multi-agent AI systems can be designed for transparency, graceful degradation, and user control. The system achieves 63+ canonical skill normalizations across 7 role presets, deterministic fallbacks for all AI components, and per-user data isolation with JWT authentication.
+The modern job market presents a multifaceted challenge for job seekers, requiring coordinated efforts across resume analysis, skill-gap identification, job matching, and tailored application drafting. Existing tools address only isolated fragments of this workflow, leaving users to manually bridge the gaps. This paper presents **Skillgraph**, an AI-powered career assistant platform that integrates resume parsing, skill-gap analysis, live external job sourcing, job matching, and application lifecycle management into a unified, transparent pipeline. The system employs a multi-agent architecture orchestrated via LangGraph, with four specialized agents — Resume Agent, Skill Agent, Job Agent, and Application Agent — coordinated through a stateful graph with branching and retry capabilities. A Retrieval-Augmented Generation (RAG) system using ChromaDB indexes personal career knowledge to ground generated content in actual user experience. The platform enforces a mandatory human-in-the-loop approval gate at every critical decision point, ensuring no application is submitted without explicit user consent. Production-hardening features include free external job-board integration (Remotive, Arbeitnow, RemoteOK), Celery Beat weekly progress reports, GitHub Actions CI, and slowapi-based rate limiting with component health monitoring. Built on FastAPI (backend), Next.js 15 (frontend), SQLAlchemy async ORM, Celery for background processing, and Ollama for local LLM inference, Skillgraph demonstrates how multi-agent AI systems can be designed for transparency, graceful degradation, and user control. The system achieves 63+ canonical skill normalizations across 7 role presets, deterministic fallbacks for all AI components, 66 passing automated tests, and per-user data isolation with JWT authentication.
 
-**Keywords:** Multi-Agent Systems, Career Assistance, Retrieval-Augmented Generation, LangGraph, Skill Gap Analysis, Human-in-the-Loop AI, FastAPI, Next.js, LLM Orchestration
+**Keywords:** Multi-Agent Systems, Career Assistance, Retrieval-Augmented Generation, LangGraph, Skill Gap Analysis, Human-in-the-Loop AI, FastAPI, Next.js, LLM Orchestration, Rate Limiting, Celery Beat
 
 ---
 
@@ -47,6 +47,8 @@ This project aims to:
 
 5. Design a scalable, fault-tolerant architecture with graceful degradation across all AI components.
 
+6. Integrate free external job sources, scheduled weekly progress reporting, continuous integration, and rate limiting to harden the system toward production readiness.
+
 ### 1.4 Contributions
 
 The key contributions of this work are:
@@ -56,6 +58,7 @@ The key contributions of this work are:
 - A **RAG-grounded recommendation system** that generates personalized project ideas and learning resources grounded in the user's actual career knowledge.
 - A **broker-down resilient background task system** using Celery with automatic synchronous fallback when Redis is unavailable.
 - A **human-in-the-loop architectural guarantee** where no code path can reach "applied" status without "approved" status first.
+- A **production-hardening layer**: free external job-board adapters, an LLM drafting agent with anti-fabrication guarantees, Celery Beat weekly reports, GitHub Actions CI, and slowapi rate limiting with component health checks.
 
 ---
 
@@ -143,6 +146,8 @@ The system implements a multi-agent architecture orchestrated via LangGraph with
 - **Process:** RAG retrieval of relevant past experience → LLM drafting of tailored resume + cover letter
 - **Output:** Draft application package with status = "drafted"
 - **Fallback:** Template-based drafts when LLM generation fails
+- **Anti-fabrication guarantee:** The tailored resume is a deep copy of the original with only `skills` order and `summary` rewritten; experience and education are structurally untouched (asserted identical in tests). Status remains `drafted` until the human PATCHes to `approved`.
+- **LLM cover-letter constraints:** Maximum 250 words; must mention 3–5 matching skills; grounded in job description (truncated to 1,500 characters) and resume facts JSON (truncated to 3,000 characters); 60-second httpx timeout; signs off with the candidate's real name.
 
 ### 3.3 LangGraph Orchestration
 
@@ -194,9 +199,11 @@ Every AI component in the system has a deterministic fallback:
 | Resume parsing | LLM structuring (Ollama) | Regex/heuristic parser |
 | Skill extraction | LLM extraction | Keyword matching |
 | Recommendations | LLM-grounded (RAG) | Static templates |
+| Application drafting | LLM cover letter | Deterministic template cover letter |
 | Background tasks | Celery + Redis | Synchronous inline execution |
 | RAG retrieval | ChromaDB query | No-context path (still produces results) |
 | Role requirements | LLM extraction | Static role presets |
+| External job search | Live multi-source fan-out | Partial results + per-source errors (never a hard failure) |
 
 ---
 
@@ -218,7 +225,9 @@ Every AI component in the system has a deterministic fallback:
 | Embeddings | Ollama (nomic-embed-text) | HTTP API | High-quality embeddings |
 | Vector Store | ChromaDB | >= 1.0.0 | Persistent vector storage |
 | Agent Orchestration | LangGraph | >= 1.0.0 | Stateful graph-based agents |
-| Background Jobs | Celery + Redis | >= 5.5.0 | Async task processing |
+| Background Jobs | Celery + Redis | >= 5.5.0 | Async task processing + Beat scheduler |
+| External Jobs | httpx (Remotive/Arbeitnow/RemoteOK) | >= 0.28.0 | Free, no-API-key live job sources |
+| Rate Limiting | slowapi + limits | >= 0.1.9 / >= 4.0.0 | Per-IP request throttling |
 | Frontend | Next.js (App Router) | 15.3.3 | SSR, React Server Components |
 | UI Library | React | 19.1.0 | Component-based UI |
 | Styling | Tailwind CSS | 4.1.7 | Utility-first CSS |
@@ -308,6 +317,36 @@ The Celery-based background task system implements:
 
 The sync fallback ensures the pipeline never breaks even when Redis is unavailable — the frontend polling hook (`useTask.ts`) handles both async and sync responses transparently.
 
+Celery is configured with conservative reliability settings: `task_time_limit=600` (hard 10-minute kill per task), `task_acks_late=True` (redelivered on worker crash), `worker_prefetch_multiplier=1` (fair scheduling under concurrency), and 3-second socket timeouts with `retry_on_timeout=False` on both broker and result backend connections.
+
+### 4.7 External Job Source Integration
+
+Live job discovery fans out to three free, credential-less boards — **Remotive** (server-side search), **Arbeitnow**, and **RemoteOK** (client-side keyword/location filters). Each adapter normalizes into a common record (`source`, `external_id`, `title`, `company`, `location`, `description`, `url`, `posted_at`) with HTML stripped from descriptions. The fan-out is **partial-failure tolerant**: one dead source contributes an entry to an `errors` map while healthy sources still return results. Search results are ephemeral until the user imports them; import reuses the same skill-extraction and `(source, external_id)` dedup path as manual ingest (duplicate → 409). All HTTP calls use a 15-second timeout and a custom User-Agent (`Skillgraph/1.0`) identifying the project as an academic exercise; result limits are clamped to the range 1–25 (default 10), and descriptions are truncated to 4,000 characters before storage.
+
+### 4.8 Application Drafting Agent
+
+`POST /applications/{id}/draft` generates a cover letter and tailored resume for a drafted application. The LLM path (Ollama) is instructed to use only real resume facts; the template path is deterministic. Either way, the tailored resume deep-copies the original and only reorders `skills` by job-relevance and writes a matched-skills `summary` — experience and education are never altered (verified by tests asserting structural equality). Drafting is blocked unless `status == "drafted"`, and generation itself never advances status; the human approval gate (PATCH → `approved`) remains mandatory before "applied".
+
+### 4.9 Weekly Progress Reports (Celery Beat)
+
+A `progress_reports` table stores one row per user per week (Monday, UTC), upserted on regeneration. Metrics include resume count, skill-gap analyses, match count and average score, applications by status, and catalog size, rendered to markdown. Celery Beat fires `career.weekly_reports` every Monday 08:00 UTC (embedded beat via `-B` on the worker). Users can also generate on demand via `POST /reports/weekly/generate` with no Redis dependency.
+
+### 4.10 Rate Limiting and Observability
+
+slowapi enforces **10 req/min per IP** on signup/login; a default of 60/min is configured for broader decoration. `/health` probes database (`SELECT 1`), Redis (TCP pre-flight), and Ollama (`/api/tags`) with short timeouts and returns `ok`/`degraded` without ever 500ing. Access-log middleware records method, path, status, and duration and sets `X-Process-Time-Ms` on every response. The OpenAPI document is served dynamically from the live app.
+
+### 4.11 Frontend Integration for Phase 3 Features
+
+Three frontend surfaces were added or redesigned to expose the new backend capabilities:
+
+**External job search (`/jobs` page):** A "Find jobs online" card lets users search Remotive, Arbeitnow, and RemoteOK by keyword, location, and source. Results render as cards with title, company, location, a source badge, and a 160-character description preview. An amber partial-failure banner surfaces per-source errors without blocking healthy results. Each result has an Import button that persists the job into the catalog via `POST /jobs/external/import`, after which the existing matching pipeline applies.
+
+**AI drafting (`/applications` page):** The previous table layout was replaced with expandable cards. While an application is in `drafted` status, a "Generate draft" button triggers `POST /applications/{id}/draft` and polls via the shared `useTaskPoll` hook. Once complete, a "View draft" toggle reveals the cover letter (rendered in a monospace panel) and the tailored skills order as chips, with the top three job-relevant skills highlighted in indigo. The Approve and Mark Applied buttons remain, preserving the human gate.
+
+**Weekly reports (`/reports` page):** A new page displays the latest progress report. Eight metric cards show resumes on file, skill-gap analyses, matches, average match score, total applications, and drafted/approved/applied counts. The full markdown report renders below. A "Regenerate this week" button calls `POST /reports/weekly/generate` synchronously (no Redis dependency). A Reports link was added to the global navigation bar.
+
+No new npm dependencies were introduced; all Phase 3 frontend work uses the existing Next.js 15, React 19, and Tailwind CSS stack.
+
 ---
 
 ## 5. Database Design
@@ -320,7 +359,7 @@ The system uses a dual-storage architecture:
 
 ### 5.2 Entity-Relationship Model
 
-The relational schema consists of 8 tables:
+The relational schema consists of 9 tables:
 
 ```
 users ||--o{ resumes : uploads
@@ -328,6 +367,7 @@ users ||--o{ user_skills : has
 users ||--o{ skill_gap_results : receives
 users ||--o{ job_matches : receives
 users ||--o{ applications : drafts
+users ||--o{ progress_reports : receives
 jobs ||--o{ job_matches : matched_in
 jobs ||--o{ applications : applied_to
 skills ||--o{ user_skills : referenced_by
@@ -345,6 +385,7 @@ skills ||--o{ user_skills : referenced_by
 | `jobs` | id, source, external_id, title, company, structured_requirements | Job postings catalog |
 | `job_matches` | id, user_id, job_id, match_score, match_reasons, skill_gap | Match results per user |
 | `applications` | id, user_id, job_id, resume_id, status, draft_resume_json, draft_cover_letter | Application lifecycle |
+| `progress_reports` | id, user_id, week_start, metrics, markdown | Weekly progress reports (unique per user+week) |
 
 ### 5.4 Data Isolation
 
@@ -362,14 +403,16 @@ The API follows REST conventions with a versioned base URL (`/api/v1`). All auth
 
 | Category | Endpoints | Auth | Description |
 |----------|-----------|------|-------------|
-| Authentication | POST /auth/signup, /auth/login | No | User registration and login |
+| Authentication | POST /auth/signup, /auth/login | No | User registration and login (10 req/min) |
 | Resumes | CRUD /resumes | Yes | Resume upload, parse, update |
 | Skill Gap | POST/GET /skill-gap | Yes | Gap analysis computation |
-| Jobs | CRUD /jobs | Yes | Job ingest, list, detail |
+| Jobs | POST /jobs/ingest, GET /jobs, GET /jobs/{id} | Yes | Manual ingest and catalog |
+| External Jobs | POST /jobs/external/search, POST /jobs/external/import | Yes | Live multi-board search + import |
 | Matches | POST /matches/run, GET /matches | Yes | Match scoring and listing |
-| Applications | CRUD /applications | Yes | Application lifecycle management |
+| Applications | CRUD /applications + POST /applications/{id}/draft | Yes | Lifecycle + AI drafting |
+| Weekly Reports | POST /reports/weekly/generate, GET /reports/weekly[/latest|/{id}] | Yes | Progress reports |
 | Background Tasks | POST /tasks/skill-gap, /tasks/matches, GET /tasks/{id} | Yes | Async processing with polling |
-| Health | GET /health | No | System health check |
+| Health | GET /health | No | Component health (DB/Redis/Ollama) |
 
 ### 6.3 Error Handling
 
@@ -424,6 +467,8 @@ The test suite implements four categories of tests:
    - Skill normalization (aliases like "tf" → "TensorFlow")
    - Skill gap computation (partial and full skill sets)
    - Role-based skill requirements
+   - Application tailoring (skill reorder, no experience fabrication)
+   - Weekly-report week-start math and markdown rendering
 
 2. **RAG Tests:**
    - Chunking strategy validation
@@ -437,10 +482,24 @@ The test suite implements four categories of tests:
    - Quality gate routing
 
 4. **Integration Tests:**
-   - Jobs/matches/applications endpoints
-   - Per-user isolation enforcement
+   - Jobs/matches/applications endpoints and per-user isolation
+   - External job adapter parsing and search/import endpoints
+   - Drafting API (status guards, sync fallback, ownership)
+   - Weekly report endpoints and beat task
    - Celery tasks and broker-down sync fallback
-   - Task ownership validation
+   - Health component reporting, access-log timing header, rate-limiter 429
+
+The suite totals **66 passing tests** across 12 files, with 25 new tests added in Phase 3:
+
+| New Test File | Tests | Coverage |
+|---|---|---|
+| test_application_agent.py | 4 | Skill reordering, no-experience fabrication, template letter, LLM fallback |
+| test_drafting_api.py | 4 | Draft sync fallback, post-approval block, unparsed-resume block, owner isolation |
+| test_job_sources.py | 6 | HTML strip, per-adapter parsing, keyword/location filters, partial failure, limit clamp |
+| test_monitoring.py | 5 | Health components, degraded DB, live OpenAPI, timing header, 429 rate-limit |
+| test_reports.py | 6 | Monday week-start math, markdown rendering, metrics, upsert, endpoint isolation, beat task |
+
+The existing 41 tests from Phases 1–2 (resume agent, skill agent, job agent, RAG, graph, jobs API, tasks) remain unchanged.
 
 ### 8.2 Test Infrastructure
 
@@ -448,6 +507,8 @@ The test suite implements four categories of tests:
 - **Database:** Throwaway SQLite databases per test
 - **Dependency Injection:** Graph nodes accept injectable dependencies for hermetic testing
 - **LLM Mocking:** Deterministic fallback paths tested without Ollama
+- **CI:** GitHub Actions runs the full backend suite and a production frontend build on every push/PR to `main`
+- **Rate-limit isolation:** `tests/conftest.py` disables the limiter before app import
 
 ---
 
@@ -461,7 +522,7 @@ The system is fully containerized using Docker Compose:
 |---------|-----------|---------|
 | api | FastAPI + Uvicorn | Backend API server |
 | web | Next.js | Frontend application |
-| worker | Celery | Background task processing |
+| worker | Celery (+ embedded Beat with `-B`) | Background tasks + weekly reports |
 | redis | Redis 7 | Message broker for Celery |
 | db | PostgreSQL 16 | Production database |
 | ollama | Ollama | Local LLM inference |
@@ -478,6 +539,9 @@ LLM_MODEL=llama3.2
 EMBED_MODEL=nomic-embed-text
 REDIS_URL=redis://localhost:6379/0
 CHROMA_PERSIST_DIR=./data/chroma
+RATE_LIMIT_ENABLED=true
+RATE_LIMIT_DEFAULT=60/minute
+RATE_LIMIT_AUTH=10/minute
 ```
 
 ### 9.3 Scaling Considerations
@@ -499,9 +563,13 @@ Skillgraph successfully demonstrates:
 1. **Resume Parsing:** Handles PDF and DOCX formats with LLM-powered structured extraction and deterministic fallback
 2. **Skill Normalization:** 63+ canonical skills with 30+ alias mappings across 7 role presets
 3. **Gap Analysis:** Persistent per-user skill profiles with personalized recommendations
-4. **Job Matching:** Deterministic skill-overlap scoring with per-user persistence
-5. **Application Lifecycle:** Draft → approve → apply → withdraw with mandatory human approval
-6. **Background Processing:** Celery-powered async tasks with broker-down resilience
+4. **External Job Sourcing:** Live search across Remotive, Arbeitnow, and RemoteOK with one-click import and dedup
+5. **Job Matching:** Deterministic skill-overlap scoring with per-user persistence
+6. **Application Lifecycle:** Draft → approve → apply → withdraw with mandatory human approval
+7. **AI Drafting:** LLM (or template) cover letters + relevance-ordered skills, with anti-fabrication guarantees
+8. **Background Processing:** Celery-powered async tasks with broker-down resilience
+9. **Weekly Reporting:** Beat-scheduled progress reports with on-demand generation
+10. **Production Hardening:** CI on every push, rate-limited auth, component health checks, access logs
 
 ### 10.2 Architectural Strengths
 
@@ -517,18 +585,34 @@ Skillgraph successfully demonstrates:
 |---------|-----------|------|----------|-----------|
 | Resume Parsing | LLM-powered + fallback | Rule-based | Rule-based | Basic OCR |
 | Skill Gap Analysis | Canonical taxonomy (63+) | Limited | Limited | None |
+| External Job Sources | 3 free live boards | Aggregated | Aggregated | Aggregated |
 | Job Matching | Deterministic + persistent | Basic | Basic | Blind auto-apply |
-| Application Drafting | RAG-grounded | None | Basic | Auto-submit |
+| Application Drafting | LLM + template, human gate | None | Basic | Auto-submit |
 | Human Approval | Mandatory gate | Optional | Optional | None |
+| Weekly Reports | Celery Beat + on-demand | None | None | None |
 | Background Tasks | Celery + sync fallback | N/A | N/A | N/A |
 | Local LLM | Ollama support | No | No | No |
+| Rate Limiting + CI | slowapi + GitHub Actions | No | No | No |
 
 ### 10.4 Limitations
 
-1. **LLM Dependency:** Quality of parsing and recommendations depends on LLM capabilities
+1. **LLM Dependency:** Quality of parsing and recommendations depends on LLM capabilities (mitigated by deterministic fallbacks on every path)
 2. **Skill Taxonomy Scope:** 63 skills covers common technical roles but not all domains
-3. **Job Source Integration:** External job API integration (Adzuna/JSearch) is planned but not yet implemented
-4. **Weekly Reports:** Celery Beat scheduled reports are planned but not yet implemented
+3. **External Source Depth:** Free boards cover remote/freelance-heavy listings; region-specific boards (e.g., Adzuna) would require API credentials
+4. **Rate Limit Coverage:** Strict limits decorate auth routes; global default limits are configured but require additional route decoration to apply everywhere
+5. **No Deployment Target:** CI builds and tests run, but there is no hosted environment yet (CD intentionally deferred)
+
+### 10.5 Engineering Challenges and Resolutions
+
+Four significant engineering challenges were encountered and resolved during Phase 3 development:
+
+**Circular import with the rate limiter.** The auth router needed the shared slowapi `Limiter` instance, but importing it from `main.py` created a circular dependency (main imports auth, auth imports main). Resolution: the limiter was extracted to `app/utils/limits.py`, a leaf module importable by both the app factory and individual routers without cycles.
+
+**slowapi middleware vs. decorator enforcement.** The installed slowapi version's `SlowAPIMiddleware` only enforces limits on routes explicitly decorated with `@limiter.limit()`; the configured default limit (`60/minute`) did not attach to undecorated routes. A 429 test targeting `/health` never fired. Resolution: explicit decorators on auth routes; the default limit remains configured for future route decoration; the limitation is documented in `docs/CHANGELOG.md`.
+
+**Rate-limit test performance.** The original 429 test hit `/health`, which performs real Redis and Ollama TCP probes (~3 seconds each when services are down), causing the test suite to appear hung. Resolution: the test was retargeted to `/api/v1/auth/login` (fast 429, no external probes), and `tests/conftest.py` globally sets `RATE_LIMIT_ENABLED=false` before app import so all other tests run without limiter interference.
+
+**Fabrication risk in LLM-generated cover letters.** An LLM drafting cover letters grounded in resume data could hallucinate employers, degrees, or dates. Resolution is defense-in-depth: (1) prompt rules explicitly forbid inventing experience or education; (2) the tailored resume is a `copy.deepcopy` of the original where only `skills` ordering and `summary` text are modified; (3) tests assert that `experience` and `education` lists are byte-identical before and after drafting; (4) the template fallback path is fully deterministic and uses only facts present in the input data.
 
 ---
 
@@ -542,20 +626,28 @@ The key innovations include:
 - RAG-grounded content generation that hallucination-proofs recommendations
 - Broker-down resilient background processing with automatic synchronous fallback
 - An architectural guarantee that no application can be submitted without human approval
+- Free live job sourcing with partial-failure tolerance and one-click catalog import
+- Anti-fabrication drafting (LLM or template) that never invents experience or education
+- Celery Beat weekly reporting, GitHub Actions CI, and rate-limited, health-observable APIs
 
 The system is designed to scale from single-user local development (SQLite + Ollama) to multi-user production deployment (PostgreSQL + hosted LLM APIs) through environment-driven configuration.
 
 ---
 
-## 12. Future Work
+## 12. Future Work (Phase 4+)
 
-1. **External Job Source Integration:** Implement Adzuna and JSearch API integration for real job data retrieval
-2. **LLM-Tailored Applications:** Build the Application Agent for RAG-grounded resume reordering and cover letter generation
-3. **Weekly Progress Reports:** Implement Celery Beat scheduled reports summarizing application activity and skill-gap closure trends
-4. **Enhanced Matching:** Add LLM-based re-ranking for nuanced match scoring (recency weighting, skill relevance)
-5. **Interview Preparation:** Extend the Skill Agent to generate interview questions based on identified skill gaps
-6. **Salary Benchmarking:** Integrate salary data from job APIs for compensation analysis
-7. **Mobile Application:** Build a React Native mobile interface for on-the-go career management
+Items 1–3 from the original future-work list (external job sources, LLM-tailored application drafting, weekly progress reports) are **implemented** in Phase 3. Remaining and newly planned work:
+
+1. **Enhanced Matching:** Add LLM-based re-ranking for nuanced match scoring (recency weighting, skill relevance, seniority fit)
+2. **Interview Preparation:** Extend the Skill Agent to generate interview questions based on identified skill gaps
+3. **Salary Benchmarking:** Integrate salary/compensation context into job detail views
+4. **Frontend Test Harness:** Add React Testing Library + Playwright coverage for critical user flows
+5. **Richer Monitoring:** Prometheus-style request metrics and alerting beyond access logs
+6. **Optional Premium Sources:** Adzuna adapter behind environment credentials for region-specific listings
+7. **Deployment:** Container registry + hosted deployment (CD job in CI) once a server target exists
+8. **Mobile Application:** React Native interface for on-the-go career management
+
+A detailed Phase 4 implementation plan is maintained in `docs/phase4_plan.md`.
 
 ---
 
@@ -591,14 +683,24 @@ The system is designed to scale from single-user local development (SQLite + Oll
 
 [15] Celery Project Documentation, 2024. https://docs.celeryq.dev/
 
+[16] slowapi Documentation — Rate Limiting for FastAPI/Starlette, 2024. https://slowapi.io/
+
+[17] limits Documentation — Rate Limiting Library for Python, 2024. https://limits.readthedocs.io/
+
+[18] GitHub Actions Documentation, 2024. https://docs.github.com/en/actions
+
+[19] Ollama Documentation, 2024. https://ollama.com/docs
+
+[20] pdfplumber Documentation, 2024. https://github.com/jsvine/pdfplumber
+
 ---
 
 ## Appendix A: API Endpoint Reference
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | /api/v1/auth/signup | No | Create account |
-| POST | /api/v1/auth/login | Yes | Login, get JWT |
+| POST | /api/v1/auth/signup | No | Create account (10 req/min) |
+| POST | /api/v1/auth/login | Yes | Login, get JWT (10 req/min) |
 | POST | /api/v1/resumes | Yes | Upload resume |
 | GET | /api/v1/resumes | Yes | List resumes |
 | GET | /api/v1/resumes/{id} | Yes | Get parsed resume |
@@ -606,17 +708,26 @@ The system is designed to scale from single-user local development (SQLite + Oll
 | POST | /api/v1/skill-gap | Yes | Compute skill gap |
 | GET | /api/v1/skill-gap | Yes | List past analyses |
 | POST | /api/v1/jobs/ingest | Yes | Ingest job posting |
+| POST | /api/v1/jobs/external/search | Yes | Live search external boards |
+| POST | /api/v1/jobs/external/import | Yes | Import external job |
 | GET | /api/v1/jobs | Yes | List jobs |
 | GET | /api/v1/jobs/{id} | Yes | Job detail |
 | POST | /api/v1/matches/run | Yes | Score jobs |
 | GET | /api/v1/matches | Yes | List matches |
 | POST | /api/v1/applications | Yes | Create application |
 | GET | /api/v1/applications | Yes | List applications |
-| PATCH | /api/v1/applications/{id} | Yes | Update application |
+| GET | /api/v1/applications/{id} | Yes | Application detail |
+| PATCH | /api/v1/applications/{id} | Yes | Update drafts / lifecycle |
+| POST | /api/v1/applications/{id}/draft | Yes | AI-draft cover letter + tailored resume |
+| POST | /api/v1/reports/weekly/generate | Yes | Generate this week's report now |
+| GET | /api/v1/reports/weekly/latest | Yes | Latest weekly report |
+| GET | /api/v1/reports/weekly | Yes | List weekly reports |
+| GET | /api/v1/reports/weekly/{id} | Yes | Report detail |
 | POST | /api/v1/tasks/skill-gap | Yes | Async gap analysis |
 | POST | /api/v1/tasks/matches | Yes | Async matching |
 | GET | /api/v1/tasks/{id} | Yes | Task status |
-| GET | /health | No | Health check |
+| GET | /health | No | Component health (DB/Redis/Ollama) |
+| GET | /docs/openapi.json | No | Live OpenAPI document |
 
 ---
 

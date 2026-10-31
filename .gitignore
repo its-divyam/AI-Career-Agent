@@ -23,6 +23,8 @@ docker-compose.override.yml
 # Data
 *.db
 data/chroma/
+backend/data/
+backend/fire_tasks_tmp.py
 
 # OS
 .DS_Store

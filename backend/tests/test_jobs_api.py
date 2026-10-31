@@ -152,3 +152,60 @@ async def test_applications_crud_and_isolation(api):
     # user-b cannot apply with user-a's resume.
     r = await client.post("/applications", json={"job_id": job_id, "resume_id": "resume-a"})
     assert r.status_code == 404
+
+
+async def test_external_search_and_import(api, monkeypatch):
+    client, _ = api
+
+    async def fake_search(**kwargs):
+        return {
+            "results": [
+                {
+                    "source": "remotive",
+                    "external_id": "ext-1",
+                    "title": "ML Engineer",
+                    "company": "RemoteCo",
+                    "location": "Worldwide",
+                    "description": "Looking for Python and Docker.",
+                    "url": "https://example.test/1",
+                    "posted_at": None,
+                }
+            ],
+            "errors": {"remoteok": "timeout"},
+        }
+
+    monkeypatch.setattr(jobs_api, "search_external", fake_search)
+
+    r = await client.post(
+        "/jobs/external/search", json={"keywords": "ml", "limit": 5}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["results"][0]["title"] == "ML Engineer"
+    assert body["errors"] == {"remoteok": "timeout"}
+    # Search must not persist anything.
+    assert (await client.get("/jobs")).json() == []
+
+    r = await client.post(
+        "/jobs/external/import",
+        json={
+            "source": "remotive",
+            "external_id": "ext-1",
+            "title": "ML Engineer",
+            "company": "RemoteCo",
+            "location": "Worldwide",
+            "description": "Looking for Python and Docker.",
+        },
+    )
+    assert r.status_code == 200, r.text
+    imported = r.json()
+    assert imported["source"] == "remotive"
+    assert {"Python", "Docker"} <= set(imported["structured_requirements"]["skills"])
+
+    # Duplicate import dedups on (source, external_id).
+    r = await client.post(
+        "/jobs/external/import",
+        json={"source": "remotive", "external_id": "ext-1", "title": "ML Engineer"},
+    )
+    assert r.status_code == 409
+    assert len((await client.get("/jobs")).json()) == 1

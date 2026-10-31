@@ -35,6 +35,7 @@ export default function Nav() {
               <Link href="/dashboard" className="hover:text-indigo-600">Dashboard</Link>
               <Link href="/jobs" className="hover:text-indigo-600">Jobs</Link>
               <Link href="/applications" className="hover:text-indigo-600">Applications</Link>
+              <Link href="/reports" className="hover:text-indigo-600">Reports</Link>
               <button
                 onClick={handleLogout}
                 className="text-gray-500 hover:text-red-600 ml-2"

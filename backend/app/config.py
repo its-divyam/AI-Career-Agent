@@ -24,6 +24,10 @@ class Settings(BaseSettings):
 
     MAX_UPLOAD_SIZE_MB: int = 10
 
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_DEFAULT: str = "60/minute"
+    RATE_LIMIT_AUTH: str = "10/minute"
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

@@ -9,8 +9,11 @@ import asyncio
 import concurrent.futures
 
 from app.database import async_session as _default_session_maker
+from app.models.user import User
 from app.services.analysis import run_and_persist_analysis
+from app.services.drafting import run_and_persist_draft
 from app.services.matching import run_and_persist_matches
+from app.services.reports import generate_weekly_report
 from app.tasks.celery_app import celery_app
 
 # Indirection so tests can point tasks at a throwaway DB.
@@ -68,5 +71,44 @@ def match_jobs_task(
                 await session.rollback()
                 raise
             return {"user_id": user_id, "resume_id": resume_id, **result}
+
+    return _run_coro(_run())
+
+
+@celery_app.task(bind=True, name="career.draft_application")
+def draft_application_task(self, user_id: str, application_id: str) -> dict:
+    async def _run() -> dict:
+        async with session_maker() as session:
+            try:
+                result = await run_and_persist_draft(
+                    session, user_id=user_id, application_id=application_id
+                )
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+            return {"user_id": user_id, **result}
+
+    return _run_coro(_run())
+
+
+@celery_app.task(bind=True, name="career.weekly_reports")
+def weekly_reports_task(self) -> dict:
+    """Beat-scheduled: generate/refresh this week's report for every user."""
+
+    async def _run() -> dict:
+        from sqlalchemy import select
+
+        async with session_maker() as session:
+            user_ids = (await session.execute(select(User.id))).scalars().all()
+            generated = 0
+            for uid in user_ids:
+                try:
+                    await generate_weekly_report(session, user_id=uid)
+                    await session.commit()
+                    generated += 1
+                except Exception:
+                    await session.rollback()
+            return {"user_count": len(user_ids), "generated": generated}
 
     return _run_coro(_run())

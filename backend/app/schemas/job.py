@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from datetime import datetime
+
+from pydantic import BaseModel, Field
 
 
 class JobSearchRequest(BaseModel):
@@ -45,3 +47,35 @@ class MatchRunRequest(BaseModel):
     resume_id: str
     job_id: str | None = None
     top_n: int = 20
+
+
+class ExternalJobSearchRequest(BaseModel):
+    keywords: str = ""
+    location: str = ""
+    sources: list[str] | None = None
+    limit: int = Field(default=10, ge=1, le=25)
+
+
+class ExternalJobItem(BaseModel):
+    source: str
+    external_id: str
+    title: str
+    company: str | None = None
+    location: str | None = None
+    description: str | None = None
+    url: str | None = None
+    posted_at: datetime | None = None
+
+
+class ExternalJobSearchResponse(BaseModel):
+    results: list[ExternalJobItem]
+    errors: dict[str, str] = {}
+
+
+class ExternalJobImportRequest(BaseModel):
+    source: str
+    external_id: str
+    title: str
+    company: str | None = None
+    location: str | None = None
+    description: str | None = None

@@ -29,6 +29,17 @@ interface Match {
   skill_gap: string[];
 }
 
+interface ExternalJob {
+  source: string;
+  external_id: string;
+  title: string;
+  company: string | null;
+  location: string | null;
+  description: string | null;
+  url: string | null;
+  posted_at: string | null;
+}
+
 function scoreColor(score: number) {
   if (score >= 70) return "text-emerald-600";
   if (score >= 40) return "text-amber-600";
@@ -44,6 +55,13 @@ export default function JobsPage() {
   const [loading, setLoading] = useState(true);
   const [matching, setMatching] = useState(false);
   const [error, setError] = useState("");
+  const [extKeywords, setExtKeywords] = useState("");
+  const [extLocation, setExtLocation] = useState("");
+  const [extSource, setExtSource] = useState("");
+  const [extResults, setExtResults] = useState<ExternalJob[] | null>(null);
+  const [extErrors, setExtErrors] = useState<Record<string, string>>({});
+  const [extSearching, setExtSearching] = useState(false);
+  const [importing, setImporting] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoggedIn()) {
@@ -104,6 +122,47 @@ export default function JobsPage() {
       router.push("/applications");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to create application");
+    }
+  }
+
+  async function searchExternal() {
+    setExtSearching(true);
+    setError("");
+    setExtErrors({});
+    try {
+      const res = await api.jobs.searchExternal({
+        keywords: extKeywords,
+        location: extLocation,
+        sources: extSource ? [extSource] : undefined,
+        limit: 10,
+      });
+      setExtResults(res.results);
+      setExtErrors(res.errors);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "External search failed");
+    } finally {
+      setExtSearching(false);
+    }
+  }
+
+  async function importExternal(job: ExternalJob) {
+    const key = `${job.source}:${job.external_id}`;
+    setImporting(key);
+    setError("");
+    try {
+      await api.jobs.importExternal({
+        source: job.source,
+        external_id: job.external_id,
+        title: job.title,
+        company: job.company,
+        location: job.location,
+        description: job.description,
+      });
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setImporting(null);
     }
   }
 
@@ -198,6 +257,87 @@ export default function JobsPage() {
           )}
         </div>
       )}
+
+      <div className="bg-white p-6 rounded-xl shadow-sm border space-y-4">
+        <div>
+          <h2 className="font-semibold">Find jobs online</h2>
+          <p className="text-xs text-gray-500 mt-1">
+            Search Remotive, Arbeitnow and RemoteOK — free live sources. Import results into your catalog to match and apply.
+          </p>
+        </div>
+        <div className="grid md:grid-cols-4 gap-3">
+          <input
+            value={extKeywords}
+            onChange={(e) => setExtKeywords(e.target.value)}
+            placeholder="Keywords (e.g. python)"
+            className="border rounded-lg px-3 py-2 text-sm"
+          />
+          <input
+            value={extLocation}
+            onChange={(e) => setExtLocation(e.target.value)}
+            placeholder="Location (optional)"
+            className="border rounded-lg px-3 py-2 text-sm"
+          />
+          <select
+            value={extSource}
+            onChange={(e) => setExtSource(e.target.value)}
+            className="border rounded-lg px-3 py-2 text-sm"
+          >
+            <option value="">All sources</option>
+            <option value="remotive">Remotive</option>
+            <option value="arbeitnow">Arbeitnow</option>
+            <option value="remoteok">RemoteOK</option>
+          </select>
+          <button
+            onClick={searchExternal}
+            disabled={extSearching}
+            className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {extSearching ? "Searching..." : "Search"}
+          </button>
+        </div>
+        {Object.keys(extErrors).length > 0 && (
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Partial failures:{" "}
+            {Object.entries(extErrors).map(([src, msg]) => `${src} (${msg})`).join(", ")}
+          </p>
+        )}
+        {extResults && extResults.length === 0 && (
+          <p className="text-sm text-gray-500">No external results. Try different keywords.</p>
+        )}
+        {extResults && extResults.length > 0 && (
+          <div className="divide-y border-t">
+            {extResults.map((j) => {
+              const key = `${j.source}:${j.external_id}`;
+              return (
+                <div key={key} className="py-3 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{j.title}</p>
+                    <p className="text-xs text-gray-500">
+                      {j.company ?? "—"} · {j.location ?? "Remote"} ·{" "}
+                      <span className="uppercase text-[10px] bg-gray-100 px-1.5 py-0.5 rounded">
+                        {j.source}
+                      </span>
+                    </p>
+                    {j.description && (
+                      <p className="text-xs text-gray-400 mt-1 line-clamp-2 truncate">
+                        {j.description.slice(0, 160)}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => importExternal(j)}
+                    disabled={importing === key}
+                    className="shrink-0 text-xs px-3 py-1.5 rounded-lg font-medium border border-indigo-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                  >
+                    {importing === key ? "Importing..." : "Import"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
         <div className="px-6 py-4 border-b">

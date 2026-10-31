@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +15,15 @@ from app.schemas.application import (
     ApplicationPatch,
     ApplicationResponse,
 )
+from app.schemas.tasks import TaskStatusResponse
+from app.services.drafting import (
+    ApplicationNotFoundError,
+    DraftNotAllowedError,
+    DraftResumeNotParsedError,
+    run_and_persist_draft,
+)
+from app.tasks.analysis_tasks import draft_application_task
+from app.utils.broker import broker_reachable
 from app.utils.dependencies import get_current_user
 
 router = APIRouter(prefix="/applications", tags=["applications"])
@@ -135,3 +145,57 @@ async def patch_application(
 
     await db.flush()
     return _to_response(app)
+
+
+@router.post("/{application_id}/draft", response_model=TaskStatusResponse, status_code=202)
+async def draft_application(
+    application_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Enqueue LLM drafting (202 + poll) or run inline when broker is down.
+
+    Fills draft_cover_letter + draft_resume only; status stays "drafted"
+    until the human PATCHes it to "approved".
+    """
+    result = await db.execute(
+        select(Application, Resume)
+        .join(Resume, Resume.id == Application.resume_id)
+        .where(
+            Application.id == application_id, Application.user_id == user.id
+        )
+    )
+    row = result.first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    app, resume = row
+    if app.status != "drafted":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Drafting is only allowed while status is 'drafted' (got '{app.status}')",
+        )
+    if not resume.parsed_json:
+        raise HTTPException(status_code=400, detail="Resume has not been parsed yet")
+
+    if broker_reachable():
+        try:
+            async_result = draft_application_task.delay(user.id, application_id)
+            return TaskStatusResponse(task_id=async_result.id, status="PENDING")
+        except Exception:
+            pass
+    # Broker unavailable: same work, inline, same shape.
+    try:
+        payload = await run_and_persist_draft(
+            db, user_id=user.id, application_id=application_id
+        )
+    except ApplicationNotFoundError:
+        raise HTTPException(status_code=404, detail="Application not found")
+    except DraftResumeNotParsedError:
+        raise HTTPException(status_code=400, detail="Resume has not been parsed yet")
+    except DraftNotAllowedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return TaskStatusResponse(
+        task_id=str(uuid.uuid4()),
+        status="SUCCESS",
+        result={"user_id": user.id, **payload},
+    )

@@ -1,134 +1,144 @@
 # API Specification
 
-Base URL: `/api/v1`
-Framework: FastAPI. All authenticated endpoints require a bearer token (see `security.md`).
+Base URL: `/api/v1` (except `/health` and `/docs/openapi.json`, which are at the app root).  
+Framework: FastAPI. Authenticated endpoints require `Authorization: Bearer <JWT>`.  
+Rate limits: signup/login **10/min per IP** (slowapi); default 60/min configured for future decoration.
+
+This document reflects the **implemented** API (Phase 3). Design-stage endpoints that were never built (`/jobs/search`, `/agent-runs`, `/reports` email delivery, etc.) are intentionally omitted.
 
 ## 1. Auth
 
 ### POST /auth/signup
-Body: `{ "email": string, "password": string }`
-Response: `201 { "user_id": uuid }`
+Body: `{ "email": string, "password": string }`  
+Response: `201 { "user_id", "email", "access_token", "token_type": "bearer" }`  
+Errors: `400` email already registered · `422` validation · `429` rate limited
 
 ### POST /auth/login
-Body: `{ "email": string, "password": string }`
-Response: `200 { "access_token": string, "token_type": "bearer" }`
+Body: `{ "email": string, "password": string }`  
+Response: `200 { "user_id", "email", "access_token", "token_type": "bearer" }`  
+Errors: `401` invalid credentials · `429` rate limited
 
-## 2. Resume
+## 2. Resumes
 
 ### POST /resumes
-Multipart upload. Triggers the Resume Agent.
-Body: file (PDF/DOCX), `target_role: string`
-Response:
-```json
-{
-  "resume_id": "uuid",
-  "parsed": { "skills": [...], "experience": [...], "projects": [...] },
-  "ats_score": 78,
-  "ats_flags": ["missing quantified achievements", "no summary section"]
-}
-```
+Multipart: `file` (PDF/DOCX), `target_role: string`  
+Response: `{ "resume_id", "parsed", "ats_score", "ats_flags" }`
+
+### GET /resumes
+List: `[{ "resume_id", "target_role", "ats_score", "version", "created_at" }]`
 
 ### GET /resumes/{resume_id}
-Returns the stored parsed resume.
+Full parsed resume + ATS score + target role.
 
 ### PATCH /resumes/{resume_id}
-Body: corrected fields from the user (used when the parse needs manual fixes before downstream agents run).
+Body: corrected fields from the user.
 
 ## 3. Skill gap
 
 ### POST /skill-gap
-Triggers the Skill Agent for a given resume + target role (or a specific job, see below).
-Body: `{ "resume_id": "uuid", "target_role": string }`
-Response:
-```json
-{
-  "have": ["Python", "TensorFlow"],
-  "missing": ["RAG", "LangGraph", "Docker"],
-  "recommendations": [
-    { "skill": "Docker", "project_idea": "...", "resource": "..." }
-  ]
-}
-```
+Body: `{ "resume_id", "target_role" }`  
+Response: `{ "have": [...], "missing": [...], "recommendations": [{ "skill", "project_idea", "resource" }] }`
 
-## 4. Job search
+### GET /skill-gap
+List past analyses for the current user.
 
-### POST /jobs/search
-Triggers the Job Researcher Agent.
-Body: `{ "resume_id": "uuid", "target_role": string, "location": string, "filters": {...} }`
-Response: `202 { "job_search_id": "uuid" }` (async — job search + structuring can take several seconds; poll or use the status endpoint)
+## 4. Jobs
 
-### GET /jobs/search/{job_search_id}
-Response:
-```json
-{
-  "status": "complete",
-  "matches": [
-    {
-      "job_id": "uuid",
-      "title": "AI Engineer",
-      "company": "...",
-      "match_score": 0.82,
-      "match_reasons": ["Strong Python/ML overlap", "Missing: RAG experience"],
-      "skill_gap": ["RAG", "LangGraph"]
-    }
-  ]
-}
-```
+### POST /jobs/ingest
+Body: `{ "source"?, "external_id"?, "title", "company"?, "location"?, "raw_description"? }`  
+Response: job detail with `structured_requirements.skills` (LLM extraction + keyword fallback).  
+Errors: `409` already ingested (`source` + `external_id`).
+
+### POST /jobs/external/search
+Body: `{ "keywords"?, "location"?, "sources"? ["remotive"|"arbeitnow"|"remoteok"], "limit"? ≤25 }`  
+Response: `{ "results": [{ "source", "external_id", "title", "company", "location", "description", "url", "posted_at" }], "errors": { source: message } }`  
+Does **not** persist. Partial source failures return results + errors (HTTP 200).
+
+### POST /jobs/external/import
+Body: `{ "source", "external_id", "title", "company"?, "location"?, "description"? }`  
+Response: persisted job detail (skills extracted). Errors: `409` duplicate.
+
+### GET /jobs
+List catalog: `[{ "job_id", "source", "title", "company", "location" }]`
 
 ### GET /jobs/{job_id}
-Returns full structured job details.
+Full job detail + structured requirements.
 
-## 5. Applications
+## 5. Matches
+
+### POST /matches/run
+Body: `{ "resume_id", "job_id"? , "top_n"? }`  
+Response: `{ "status": "ok", "matches": [{ "job_id", "title", "company", "match_score", "match_reasons", "skill_gap" }] }`  
+Re-running upserts matches (no duplicates).
+
+### GET /matches
+List the current user's matches, score-ordered.
+
+## 6. Applications
+
+Lifecycle: `drafted` → `approved` → `applied` → `withdrawn`.  
+**No code path sets `applied` without `approved` first.**
 
 ### POST /applications
-Triggers the Application Agent to draft a tailored package.
-Body: `{ "resume_id": "uuid", "job_id": "uuid" }`
-Response:
+Body: `{ "job_id", "resume_id" }` → creates a `drafted` application.
+
+### GET /applications
+List with job title/company and drafts.
+
+### GET /applications/{application_id}
+Detail including `draft_resume`, `draft_cover_letter`.
+
+### PATCH /applications/{application_id}
+Body: `{ "status"?, "draft_cover_letter"?, "draft_resume"? }`  
+Status transitions validated (`400` on unknown statuses).
+
+### POST /applications/{application_id}/draft
+Generates AI cover letter + tailored skills order (LLM or template).  
+Contract: `202` + `{ "task_id", "status": "PENDING" }` (broker up) or inline `SUCCESS` with result (broker down).  
+Guards: `404` not owner · `400` status ≠ drafted or resume unparsed.  
+Result keeps `status: "drafted"` — human must PATCH → `approved`.
+
+## 7. Weekly reports
+
+### POST /reports/weekly/generate
+Computes/refreshes this week's report (Monday UTC) for the current user. No Redis required.  
+Response: `{ "report_id", "week_start", "metrics", "markdown", "created_at" }`
+
+### GET /reports/weekly/latest
+Latest report or `404`.
+
+### GET /reports/weekly
+Summaries (no markdown), week-ordered.
+
+### GET /reports/weekly/{report_id}
+Detail (ownership-checked → `404` if not yours).
+
+**Scheduled path:** Celery Beat runs `career.weekly_reports` Mondays 08:00 UTC for all users.
+
+## 8. Background tasks
+
+### POST /tasks/skill-gap
+Body: `{ "resume_id", "target_role" }` → `202` task contract (same as drafting).
+
+### POST /tasks/matches
+Body: `{ "resume_id", "job_id"?, "top_n"? }`
+
+### GET /tasks/{task_id}
+`{ "task_id", "status", "result"? , "error"? }` — ownership-checked (`404` if result belongs to another user; `503` if broker down for pending lookups).
+
+## 9. Health & meta (root, no `/api/v1` prefix)
+
+### GET /health
 ```json
 {
-  "application_id": "uuid",
-  "status": "drafted",
-  "draft_resume": {...},
-  "draft_cover_letter": "..."
+  "status": "ok | degraded",
+  "components": {
+    "database": "ok | error: ...",
+    "redis": "ok | unreachable (sync fallback active)",
+    "ollama": "ok | unreachable (LLM features will use fallbacks)"
+  }
 }
 ```
 
-### PATCH /applications/{application_id}
-User edits to the draft before approval.
-Body: `{ "draft_cover_letter": string, "draft_resume": {...} }`
-
-### POST /applications/{application_id}/approve
-The human approval gate. No downstream action can occur without this call.
-Response: `200 { "status": "approved" }`
-
-### POST /applications/{application_id}/mark-applied
-Called after the user manually submits (or after a compliant submit API confirms).
-Response: `200 { "status": "applied", "applied_at": timestamp }`
-
-### GET /applications
-Query params: `status`, `job_id`. Returns the tracker list for the dashboard/kanban view.
-
-## 6. Progress reports
-
-### GET /reports/weekly/latest
-Returns the most recent auto-generated report.
-
-### GET /reports/weekly?week_start=2026-08-31
-Returns a specific week's report.
-
-## 7. Agent orchestration (internal/debug)
-
-### GET /agent-runs?user_id=...
-For debugging and audit — returns recent agent run summaries (not full prompts/PII), used to diagnose failures without exposing raw LLM traffic.
-
-## 8. Error format
-
-All errors follow:
-```json
-{ "error": { "code": "string", "message": "string" } }
-```
-Common codes: `INVALID_RESUME_FORMAT`, `JOB_SOURCE_UNAVAILABLE`, `APPROVAL_REQUIRED`, `RATE_LIMITED`.
-
-## 9. Rate limiting
-
-Job search and application-drafting endpoints are rate-limited per user (e.g. 20 job searches/hour, 30 draft generations/hour) to control LLM cost and respect upstream job-API limits. See `security.md` for enforcement details.
+### GET /docs/openapi.json
+Live OpenAPI document served from the running app.

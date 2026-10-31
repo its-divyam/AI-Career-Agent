@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.schedules import crontab
 
 from app.config import settings
 
@@ -29,4 +30,12 @@ celery_app.conf.update(
     redis_socket_timeout=3,
     redis_socket_connect_timeout=3,
     redis_retry_on_timeout=False,
+    # Mondays 08:00 UTC — weekly progress reports for every user.
+    # Run a beat-enabled worker: celery -A app.tasks.celery_app worker -B ...
+    beat_schedule={
+        "weekly-progress-reports": {
+            "task": "career.weekly_reports",
+            "schedule": crontab(day_of_week="monday", hour=8, minute=0),
+        },
+    },
 )

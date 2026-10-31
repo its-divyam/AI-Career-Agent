@@ -9,8 +9,12 @@ An AI-powered career assistant that parses resumes, identifies skill gaps agains
 - **Personalized Recommendations** — Project ideas and learning resources grounded in your specific skill gaps
 - **Job Matching** — Deterministic skill-overlap scoring against an ingested job catalog, persisted per user
 - **Applications** — Draft → approve → apply → withdraw lifecycle with timestamps
-- **Background Tasks** — Celery-powered async analysis/matching with 202 + poll contract and automatic sync fallback when Redis is down
+- **Background Tasks** — Celery-powered async analysis/matching/drafting with 202 + poll contract and automatic sync fallback when Redis is down
+- **External Job Search** — Live search across Remotive, Arbeitnow, and RemoteOK (free, no API keys) with one-click import
+- **AI Application Drafts** — Cover letter + tailored skills order generated per job; human must approve before apply
+- **Weekly Reports** — Celery beat generates a progress report every Monday (or on demand)
 - **JWT Authentication** — Secure signup/login with bcrypt password hashing
+- **Rate Limiting & Monitoring** — slowapi limits on auth, component health checks, access logs
 
 ## Tech Stack
 
@@ -22,9 +26,12 @@ An AI-powered career assistant that parses resumes, identifies skill gaps agains
 | Auth | JWT (python-jose), bcrypt |
 | Resume Parsing | pdfplumber, python-docx, Ollama (LLM) |
 | Agents | LangGraph (analysis + matching graphs), ChromaDB RAG |
-| Background Jobs | Celery + Redis (with sync fallback) |
+| Background Jobs | Celery + Redis (with sync fallback) + beat scheduler |
+| External Jobs | Remotive, Arbeitnow, RemoteOK (httpx) |
 | Migrations | Alembic |
 | Testing | pytest, pytest-asyncio |
+| Rate Limiting | slowapi |
+| CI | GitHub Actions |
 
 ## Quick Start
 
@@ -78,10 +85,8 @@ npm run dev
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| `POST` | `/api/v1/auth/signup` | No | Create account (auto-creates profile) |
+| `POST` | `/api/v1/auth/signup` | No | Create account |
 | `POST` | `/api/v1/auth/login` | Yes | Login, get JWT token |
-| `GET` | `/api/v1/profile` | Yes | Get user profile with activity stats |
-| `PATCH` | `/api/v1/profile` | Yes | Update profile (name, bio, links, etc.) |
 | `POST` | `/api/v1/resumes` | Yes | Upload resume (PDF/DOCX) |
 | `GET` | `/api/v1/resumes` | Yes | List your resumes |
 | `GET` | `/api/v1/resumes/{id}` | Yes | Get parsed resume |
@@ -89,6 +94,8 @@ npm run dev
 | `POST` | `/api/v1/skill-gap` | Yes | Compute skill gap for target role (LangGraph) |
 | `GET` | `/api/v1/skill-gap` | Yes | List past gap analyses |
 | `POST` | `/api/v1/jobs/ingest` | Yes | Ingest a job posting |
+| `POST` | `/api/v1/jobs/external/search` | Yes | Live search Remotive/Arbeitnow/RemoteOK |
+| `POST` | `/api/v1/jobs/external/import` | Yes | Import an external job into the catalog |
 | `GET` | `/api/v1/jobs` | Yes | List jobs |
 | `GET` | `/api/v1/jobs/{id}` | Yes | Job detail + requirements |
 | `POST` | `/api/v1/matches/run` | Yes | Score jobs against a resume |
@@ -96,10 +103,15 @@ npm run dev
 | `POST` | `/api/v1/applications` | Yes | Create application draft |
 | `GET` | `/api/v1/applications` | Yes | List your applications |
 | `PATCH` | `/api/v1/applications/{id}` | Yes | Update drafts / lifecycle status |
+| `POST` | `/api/v1/applications/{id}/draft` | Yes | AI-draft cover letter + tailored resume (202 + poll) |
+| `POST` | `/api/v1/reports/weekly/generate` | Yes | Generate this week's progress report now |
+| `GET` | `/api/v1/reports/weekly/latest` | Yes | Latest weekly report |
+| `GET` | `/api/v1/reports/weekly` | Yes | List weekly reports |
+| `GET` | `/api/v1/reports/weekly/{id}` | Yes | Report detail |
 | `POST` | `/api/v1/tasks/skill-gap` | Yes | Async gap analysis (202 + poll) |
 | `POST` | `/api/v1/tasks/matches` | Yes | Async matching (202 + poll) |
 | `GET` | `/api/v1/tasks/{id}` | Yes | Task status (ownership-checked) |
-| `GET` | `/health` | No | Health check |
+| `GET` | `/health` | No | Health check (DB/Redis/Ollama components) |
 
 ## Pages
 
@@ -111,9 +123,10 @@ npm run dev
 | `/upload` | Drag-and-drop resume upload with ATS scoring |
 | `/skill-gap` | Side-by-side have/missing skills with recommendations (background task + polling) |
 | `/dashboard` | Overview with stats and resume table |
-| `/jobs` | Job catalog + resume matching |
+| `/jobs` | Job catalog + resume matching + external job search |
 | `/jobs/[id]` | Job detail, match check, apply |
-| `/applications` | Application tracker with lifecycle actions |
+| `/applications` | Application tracker with AI drafts + lifecycle actions |
+| `/reports` | Weekly progress report (on-demand + Celery beat) |
 
 ## Project Structure
 
@@ -204,7 +217,11 @@ python -m pytest tests/ -v
 # - LangGraph parity with direct calls, retry, review fallback, quality gate
 # - Job skill extraction + match scoring math
 # - Jobs/matches/applications endpoints + per-user isolation
+# - External job adapters + search/import endpoints
+# - Application drafting agent (template fallback, no fabrication) + draft API
+# - Weekly report metrics/markdown/upsert + endpoints
 # - Celery tasks, broker-down sync fallback, task ownership
+# - Health components, access-log timing header, rate limiter (429)
 ```
 
 ## Database
@@ -252,15 +269,18 @@ EMBED_MODEL=nomic-embed-text  # Ollama embedding model for RAG
 RAG_TOP_K=4                   # retrieved chunks per query
 REDIS_URL=redis://localhost:6379/0   # Celery broker/backend
 CHROMA_PERSIST_DIR=./data/chroma
+RATE_LIMIT_ENABLED=true              # slowapi enforcement
+RATE_LIMIT_DEFAULT=60/minute         # global default (decorate routes to apply)
+RATE_LIMIT_AUTH=10/minute            # signup/login
 ```
 
 ### Background worker (production / docker compose)
 
 ```bash
 docker compose up -d redis db ollama
-celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -B   # -B = embedded beat (weekly reports)
 # Windows local dev (no prefork support):
-celery -A app.tasks.celery_app worker --pool=solo --loglevel=info
+celery -A app.tasks.celery_app worker --pool=solo --loglevel=info -B
 ```
 
 Without Redis, task routes automatically run the same work synchronously.
@@ -281,12 +301,12 @@ Without Redis, task routes automatically run the same work synchronously.
 - [x] Celery background tasks (202 + poll, broker-down sync fallback, ownership-checked status)
 - [x] Frontend: jobs catalog/detail, applications tracker, background-task polling on skill-gap
 
-### Phase 3 — Production hardening (future)
-- [ ] External job source integration (Adzuna/JSearch)
-- [ ] LLM-tailored resume + cover letter drafting with human approval gate
-- [ ] Weekly progress reports (Celery beat)
-- [ ] CI/CD pipeline (GitHub Actions)
-- [ ] Rate limiting + monitoring
+### Phase 3 (Done) — Production hardening
+- [x] External job source integration (Remotive / Arbeitnow / RemoteOK — free, no API keys)
+- [x] LLM-tailored resume + cover letter drafting with human approval gate
+- [x] Weekly progress reports (Celery beat, Mondays 08:00 UTC + on-demand endpoint)
+- [x] CI pipeline (GitHub Actions: backend pytest + frontend build)
+- [x] Rate limiting (slowapi) + monitoring (component health, access logs, timing header)
 
 ## License
 

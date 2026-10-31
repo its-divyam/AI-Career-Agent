@@ -8,6 +8,9 @@ from app.database import get_db
 from app.models.user import User
 from app.models.job import Job, JobMatch
 from app.schemas.job import (
+    ExternalJobImportRequest,
+    ExternalJobSearchRequest,
+    ExternalJobSearchResponse,
     JobDetail,
     JobIngestRequest,
     JobMatchItem,
@@ -17,39 +20,47 @@ from app.schemas.job import (
 from app.utils.dependencies import get_current_user
 from app.agents.job_agent import job_requirements
 from app.services.analysis import ResumeNotFoundError, ResumeNotParsedError
+from app.services.job_sources import search_external
 from app.services.matching import JobNotFoundError, run_and_persist_matches
 
 router = APIRouter(tags=["jobs"])
 
 
-@router.post("/jobs/ingest", response_model=JobDetail)
-async def ingest_job(
-    body: JobIngestRequest,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    external_id = body.external_id or uuid.uuid4().hex
+async def _ingest_job_record(
+    db: AsyncSession,
+    *,
+    source: str,
+    external_id: str,
+    title: str,
+    company: str | None,
+    location: str | None,
+    raw_description: str | None,
+) -> Job:
+    """Shared by manual ingest and external import. Raises 409 on dedup hit."""
     existing = await db.execute(
-        select(Job).where(Job.source == body.source, Job.external_id == external_id)
+        select(Job).where(Job.source == source, Job.external_id == external_id)
     )
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Job already ingested")
 
     # LLM extraction with deterministic fallback; never fails the request.
-    skills = await job_requirements(body.title, body.raw_description or "")
+    skills = await job_requirements(title, raw_description or "")
 
     job = Job(
-        source=body.source,
+        source=source,
         external_id=external_id,
-        title=body.title,
-        company=body.company,
-        location=body.location,
-        raw_description=body.raw_description,
+        title=title,
+        company=company,
+        location=location,
+        raw_description=raw_description,
         structured_requirements={"skills": skills},
     )
     db.add(job)
     await db.flush()
+    return job
 
+
+def _job_detail(job: Job) -> JobDetail:
     return JobDetail(
         job_id=str(job.id),
         source=job.source,
@@ -59,6 +70,57 @@ async def ingest_job(
         raw_description=job.raw_description,
         structured_requirements=job.structured_requirements,
     )
+
+
+@router.post("/jobs/ingest", response_model=JobDetail)
+async def ingest_job(
+    body: JobIngestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    external_id = body.external_id or uuid.uuid4().hex
+    job = await _ingest_job_record(
+        db,
+        source=body.source,
+        external_id=external_id,
+        title=body.title,
+        company=body.company,
+        location=body.location,
+        raw_description=body.raw_description,
+    )
+    return _job_detail(job)
+
+
+@router.post("/jobs/external/search", response_model=ExternalJobSearchResponse)
+async def search_external_jobs(
+    body: ExternalJobSearchRequest,
+    user: User = Depends(get_current_user),
+):
+    raw = await search_external(
+        keywords=body.keywords,
+        location=body.location,
+        sources=body.sources,
+        limit=body.limit,
+    )
+    return ExternalJobSearchResponse(**raw)
+
+
+@router.post("/jobs/external/import", response_model=JobDetail)
+async def import_external_job(
+    body: ExternalJobImportRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    job = await _ingest_job_record(
+        db,
+        source=body.source,
+        external_id=body.external_id,
+        title=body.title,
+        company=body.company,
+        location=body.location,
+        raw_description=body.description,
+    )
+    return _job_detail(job)
 
 
 @router.get("/jobs")
@@ -89,15 +151,7 @@ async def get_job(
     job = result.scalar_one_or_none()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    return JobDetail(
-        job_id=str(job.id),
-        source=job.source,
-        title=job.title,
-        company=job.company,
-        location=job.location,
-        raw_description=job.raw_description,
-        structured_requirements=job.structured_requirements,
-    )
+    return _job_detail(job)
 
 
 @router.post("/matches/run", response_model=JobSearchResponse)
