@@ -9,7 +9,7 @@
 
 ## Abstract
 
-The modern job market presents a multifaceted challenge for job seekers, requiring coordinated efforts across resume analysis, skill-gap identification, job matching, and tailored application drafting. Existing tools address only isolated fragments of this workflow, leaving users to manually bridge the gaps. This paper presents **Skillgraph**, an AI-powered career assistant platform that integrates resume parsing, skill-gap analysis, live external job sourcing, job matching, and application lifecycle management into a unified, transparent pipeline. The system employs a multi-agent architecture orchestrated via LangGraph, with four specialized agents — Resume Agent, Skill Agent, Job Agent, and Application Agent — coordinated through a stateful graph with branching and retry capabilities. A Retrieval-Augmented Generation (RAG) system using ChromaDB indexes personal career knowledge to ground generated content in actual user experience. The platform enforces a mandatory human-in-the-loop approval gate at every critical decision point, ensuring no application is submitted without explicit user consent. Production-hardening features include free external job-board integration (Remotive, Arbeitnow, RemoteOK), Celery Beat weekly progress reports, GitHub Actions CI, and slowapi-based rate limiting with component health monitoring. Built on FastAPI (backend), Next.js 15 (frontend), SQLAlchemy async ORM, Celery for background processing, and Ollama for local LLM inference, Skillgraph demonstrates how multi-agent AI systems can be designed for transparency, graceful degradation, and user control. The system achieves 63+ canonical skill normalizations across 7 role presets, deterministic fallbacks for all AI components, 66 passing automated tests, and per-user data isolation with JWT authentication.
+The modern job market presents a multifaceted challenge for job seekers, requiring coordinated efforts across resume analysis, skill-gap identification, job matching, and tailored application drafting. Existing tools address only isolated fragments of this workflow, leaving users to manually bridge the gaps. This paper presents **Skillgraph**, an AI-powered career assistant platform that integrates resume parsing, skill-gap analysis, live external job sourcing, job matching, and application lifecycle management into a unified, transparent pipeline. The system employs a multi-agent architecture orchestrated via LangGraph, with four specialized agents — Resume Agent, Skill Agent, Job Agent, and Application Agent — coordinated through a stateful graph with branching and retry capabilities. A Retrieval-Augmented Generation (RAG) system using ChromaDB indexes personal career knowledge to ground generated content in actual user experience. The platform enforces a mandatory human-in-the-loop approval gate at every critical decision point, ensuring no application is submitted without explicit user consent. Production-hardening features include free external job-board integration (Remotive, Arbeitnow, RemoteOK), Celery Beat weekly progress reports, GitHub Actions CI, and slowapi-based per-user rate limiting with component health monitoring. Security hardening adds timing-equalized login, a signup password policy, streamed upload validation, account/resume deletion with vector cleanup, an immutable application audit trail, prompt-injection-resistant LLM framing, security headers, and CI dependency scanning. Built on FastAPI (backend), Next.js 16 (frontend), SQLAlchemy async ORM, Celery for background processing, and Ollama for local LLM inference, Skillgraph demonstrates how multi-agent AI systems can be designed for transparency, graceful degradation, and user control. The system achieves 63+ canonical skill normalizations across 7 role presets, deterministic fallbacks for all AI components, **143 backend and 27 frontend automated tests**, and per-user data isolation with JWT authentication.
 
 **Keywords:** Multi-Agent Systems, Career Assistance, Retrieval-Augmented Generation, LangGraph, Skill Gap Analysis, Human-in-the-Loop AI, FastAPI, Next.js, LLM Orchestration, Rate Limiting, Celery Beat
 
@@ -101,7 +101,7 @@ Skillgraph employs a layered architecture with clear separation of concerns:
 ```
                     USER (Browser)
                          |
-                   Next.js 15 Frontend
+                   Next.js 16 Frontend
                          |
                    FastAPI Backend (REST API)
                          |
@@ -345,7 +345,7 @@ Three frontend surfaces were added or redesigned to expose the new backend capab
 
 **Weekly reports (`/reports` page):** A new page displays the latest progress report. Eight metric cards show resumes on file, skill-gap analyses, matches, average match score, total applications, and drafted/approved/applied counts. The full markdown report renders below. A "Regenerate this week" button calls `POST /reports/weekly/generate` synchronously (no Redis dependency). A Reports link was added to the global navigation bar.
 
-No new npm dependencies were introduced; all Phase 3 frontend work uses the existing Next.js 15, React 19, and Tailwind CSS stack.
+No new npm dependencies were introduced; all frontend work uses the existing Next.js, React 19, and Tailwind CSS stack.
 
 ---
 
@@ -489,7 +489,7 @@ The test suite implements four categories of tests:
    - Celery tasks and broker-down sync fallback
    - Health component reporting, access-log timing header, rate-limiter 429
 
-The suite totals **66 passing tests** across 12 files, with 25 new tests added in Phase 3:
+The suite totals **143 passing backend tests** (plus **27 frontend tests**). Phase 3 added 25 tests; Phase 4 and the security pass added the rest, including `test_security.py` (23 tests: password policy, timing-equalized login, upload hardening, per-user rate limits, resume/account deletion with vector cleanup, audit events, headers/CORS, production JWT fail-fast):
 
 | New Test File | Tests | Coverage |
 |---|---|---|

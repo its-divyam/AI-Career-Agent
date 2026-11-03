@@ -1,9 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
 from app.models.job import Job, JobMatch
@@ -18,6 +19,7 @@ from app.schemas.job import (
     MatchRunRequest,
 )
 from app.utils.dependencies import get_current_user
+from app.utils.limits import limiter
 from app.agents.job_agent import job_requirements
 from app.services.analysis import ResumeNotFoundError, ResumeNotParsedError
 from app.services.job_sources import search_external
@@ -35,6 +37,9 @@ async def _ingest_job_record(
     company: str | None,
     location: str | None,
     raw_description: str | None,
+    salary_min: float | None = None,
+    salary_max: float | None = None,
+    salary_currency: str | None = None,
 ) -> Job:
     """Shared by manual ingest and external import. Raises 409 on dedup hit."""
     existing = await db.execute(
@@ -52,6 +57,9 @@ async def _ingest_job_record(
         title=title,
         company=company,
         location=location,
+        salary_min=salary_min,
+        salary_max=salary_max,
+        salary_currency=salary_currency,
         raw_description=raw_description,
         structured_requirements={"skills": skills},
     )
@@ -67,13 +75,18 @@ def _job_detail(job: Job) -> JobDetail:
         title=job.title,
         company=job.company,
         location=job.location,
+        salary_min=job.salary_min,
+        salary_max=job.salary_max,
+        salary_currency=job.salary_currency,
         raw_description=job.raw_description,
         structured_requirements=job.structured_requirements,
     )
 
 
 @router.post("/jobs/ingest", response_model=JobDetail)
+@limiter.limit(settings.RATE_LIMIT_LLM)
 async def ingest_job(
+    request: Request,
     body: JobIngestRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -92,7 +105,9 @@ async def ingest_job(
 
 
 @router.post("/jobs/external/search", response_model=ExternalJobSearchResponse)
+@limiter.limit(settings.RATE_LIMIT_SEARCH)
 async def search_external_jobs(
+    request: Request,
     body: ExternalJobSearchRequest,
     user: User = Depends(get_current_user),
 ):
@@ -106,7 +121,9 @@ async def search_external_jobs(
 
 
 @router.post("/jobs/external/import", response_model=JobDetail)
+@limiter.limit(settings.RATE_LIMIT_LLM)
 async def import_external_job(
+    request: Request,
     body: ExternalJobImportRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -119,6 +136,9 @@ async def import_external_job(
         company=body.company,
         location=body.location,
         raw_description=body.description,
+        salary_min=body.salary_min,
+        salary_max=body.salary_max,
+        salary_currency=body.salary_currency,
     )
     return _job_detail(job)
 
@@ -136,6 +156,9 @@ async def list_jobs(
             "title": j.title,
             "company": j.company,
             "location": j.location,
+            "salary_min": j.salary_min,
+            "salary_max": j.salary_max,
+            "salary_currency": j.salary_currency,
         }
         for j in result.scalars().all()
     ]
@@ -155,7 +178,9 @@ async def get_job(
 
 
 @router.post("/matches/run", response_model=JobSearchResponse)
+@limiter.limit(settings.RATE_LIMIT_LLM)
 async def run_matches(
+    request: Request,
     body: MatchRunRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -205,6 +230,7 @@ async def list_matches(
             "company": job.company,
             "location": job.location,
             "match_score": match.match_score,
+            "rank": reasons.get("rank"),
             "match_reasons": [f"{len(matched)} of {total} required skills matched"]
             + [f"Matched: {m}" for m in matched],
             "skill_gap": list(gap),

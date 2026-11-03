@@ -2,11 +2,12 @@
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 
 from app.config import settings
 from app.database import engine
+from app.utils import metrics
 from app.utils.broker import broker_reachable
 
 router = APIRouter(tags=["health"])
@@ -44,6 +45,15 @@ async def health():
     else:
         status = "ok"
     return {"status": status, "components": components}
+
+
+@router.get("/metrics")
+async def prometheus_metrics():
+    """Phase 4.5: Prometheus text exposition (in-process counters/histograms)."""
+    return PlainTextResponse(
+        metrics.render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @router.get("/docs/openapi.json")

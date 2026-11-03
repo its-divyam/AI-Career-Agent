@@ -31,6 +31,21 @@ jobs:
           RATE_LIMIT_ENABLED: "false"
         run: python -m pytest tests/ -v
 
+      # Dependency hygiene (security.md §9). The ignored IDs have no fixed
+      # release yet (chromadb's four advisories, ecdsa's timing advisory and
+      # python-jose's advisory); everything else must be clean. Remove an
+      # ignore as soon as an upstream fix ships.
+      - name: Audit dependencies (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit --progress-spinner off \
+            --ignore-vuln PYSEC-2026-311 \
+            --ignore-vuln PYSEC-2026-3813 \
+            --ignore-vuln PYSEC-2026-3814 \
+            --ignore-vuln PYSEC-2026-3815 \
+            --ignore-vuln PYSEC-2026-1325 \
+            --ignore-vuln PYSEC-2026-4298
+
   frontend:
     name: Frontend build
     runs-on: ubuntu-latest
@@ -50,5 +65,42 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Dependency hygiene (security.md §9): fail on high/critical runtime
+      # findings. The remaining moderates are dev-only lint tooling
+      # (eslint/minimatch chain) with no non-breaking fix.
+      - name: Audit dependencies (npm audit)
+        run: npm audit --audit-level=high
+
+      - name: Test
+        run: npm test
+
       - name: Build
         run: npm run build
+
+  # Phase 4.7: deployment groundwork. Builds both images on main so the
+  # pipeline is proven end-to-end; publishing stays inert until a registry
+  # is configured (secrets.REGISTRY + secrets.REGISTRY_TOKEN), at which
+  # point the commented push lines can be enabled.
+  deploy:
+    name: Build images (deploy groundwork)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend image
+        run: docker build -t skillgraph-backend:${{ github.sha }} backend
+
+      - name: Build frontend image
+        run: docker build -t skillgraph-frontend:${{ github.sha }} frontend
+
+      # To publish once a registry exists:
+      # - name: Log in to registry
+      #   run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      # - name: Push images
+      #   run: |
+      #     docker tag skillgraph-backend:${{ github.sha }} ghcr.io/${{ github.repository }}/backend:latest
+      #     docker tag skillgraph-frontend:${{ github.sha }} ghcr.io/${{ github.repository }}/frontend:latest
+      #     docker push ghcr.io/${{ github.repository }}/backend:latest
+      #     docker push ghcr.io/${{ github.repository }}/frontend:latest

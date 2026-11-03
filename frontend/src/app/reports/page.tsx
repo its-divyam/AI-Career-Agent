@@ -4,6 +4,11 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { isLoggedIn } from "@/lib/auth";
+import { Button } from "@/components/ui/Button";
+import { Card, CardBody } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageSkeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
 
 interface Report {
   report_id: string;
@@ -15,15 +20,16 @@ interface Report {
 
 function MetricCard({ label, value }: { label: string; value: unknown }) {
   return (
-    <div className="bg-white p-4 rounded-xl shadow-sm border">
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="text-2xl font-bold mt-1">{String(value ?? "—")}</p>
+    <div className="rounded-xl border border-gray-200 bg-white p-4 text-center shadow-sm transition-shadow hover:shadow-md">
+      <p className="text-2xl font-bold">{String(value ?? "—")}</p>
+      <p className="mt-1 text-xs text-gray-500">{label}</p>
     </div>
   );
 }
 
 export default function ReportsPage() {
   const router = useRouter();
+  const toast = useToast();
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -34,40 +40,31 @@ export default function ReportsPage() {
       router.push("/login");
       return;
     }
-    load();
+    void (async () => {
+      const data = await api.reports.latest().catch(() => null);
+      setReport(data);
+      setLoading(false);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function load() {
-    setLoading(true);
-    try {
-      setReport(await api.reports.latest());
-    } catch {
-      setReport(null);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function generate() {
     setGenerating(true);
     setError("");
     try {
       setReport(await api.reports.generate());
+      toast.success("Report generated.");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Generation failed");
+      const msg = err instanceof Error ? err.message : "Generation failed";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setGenerating(false);
     }
   }
 
   if (loading) {
-    return (
-      <div className="text-center py-16">
-        <div className="animate-spin w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full mx-auto mb-4" />
-        <p className="text-gray-500">Loading reports...</p>
-      </div>
-    );
+    return <PageSkeleton label="Loading reports…" />;
   }
 
   const metrics = (report?.metrics ?? {}) as {
@@ -82,60 +79,78 @@ export default function ReportsPage() {
   const byStatus = metrics.applications_by_status ?? {};
 
   return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
+    <div className="animate-fade-in space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Weekly Reports</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Generated automatically every Monday (Celery beat) — or on demand below.
+          <p className="mt-1 text-sm text-gray-500">
+            Generated automatically every Monday (Celery beat) — or on demand
+            below.
           </p>
         </div>
-        <button
-          onClick={generate}
-          disabled={generating}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
-        >
-          {generating ? "Generating..." : report ? "Regenerate this week" : "Generate report"}
-        </button>
+        <Button onClick={generate} loading={generating}>
+          {report ? "Regenerate this week" : "Generate report"}
+        </Button>
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+        >
           {error}
         </div>
       )}
 
       {!report ? (
-        <div className="bg-white p-12 rounded-xl shadow-sm border text-center">
-          <p className="text-gray-500">
-            No report yet for this week. Click <strong>Generate report</strong> to create one now.
-          </p>
-        </div>
+        <Card>
+          <EmptyState
+            icon="📊"
+            title="No report yet for this week"
+            description="Click Generate report to create one now, or wait for the Monday schedule."
+          />
+        </Card>
       ) : (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <MetricCard label="Resumes" value={metrics.resumes ?? 0} />
-            <MetricCard label="Skill-gap analyses" value={metrics.skill_gap_analyses ?? 0} />
+            <MetricCard
+              label="Skill-gap analyses"
+              value={metrics.skill_gap_analyses ?? 0}
+            />
             <MetricCard label="Matches" value={metrics.matches ?? 0} />
             <MetricCard
               label="Avg match score"
-              value={metrics.avg_match_score != null ? `${metrics.avg_match_score}%` : "—"}
+              value={
+                metrics.avg_match_score != null
+                  ? `${metrics.avg_match_score}%`
+                  : "—"
+              }
             />
-            <MetricCard label="Applications" value={metrics.applications_total ?? 0} />
+            <MetricCard
+              label="Applications"
+              value={metrics.applications_total ?? 0}
+            />
             <MetricCard label="Drafted" value={byStatus.drafted ?? 0} />
             <MetricCard label="Approved" value={byStatus.approved ?? 0} />
             <MetricCard label="Applied" value={byStatus.applied ?? 0} />
           </div>
 
-          <div className="bg-white p-6 rounded-xl shadow-sm border">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">Report — week of {report.week_start}</h2>
-              <span className="text-xs text-gray-400">generated {report.created_at ?? ""}</span>
-            </div>
-            <pre className="text-sm whitespace-pre-wrap font-sans text-gray-700">
-              {report.markdown}
-            </pre>
-          </div>
+          <Card>
+            <CardBody>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">
+                  Report — week of {report.week_start}
+                </h2>
+                <span className="text-xs text-gray-400">
+                  generated {report.created_at ?? ""}
+                </span>
+              </div>
+              <pre className="whitespace-pre-wrap font-sans text-sm text-gray-700">
+                {report.markdown}
+              </pre>
+            </CardBody>
+          </Card>
         </>
       )}
     </div>

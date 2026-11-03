@@ -6,6 +6,12 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { isLoggedIn } from "@/lib/auth";
 import { useTaskPoll } from "@/lib/useTask";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageSkeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
 
 interface Application {
   application_id: string;
@@ -18,24 +24,29 @@ interface Application {
   created_at: string | null;
 }
 
-const NEXT_STATUS: Record<string, { label: string; to: string; style: string } | null> = {
-  drafted: { label: "Approve", to: "approved", style: "bg-indigo-600 hover:bg-indigo-700 text-white" },
-  approved: { label: "Mark Applied", to: "applied", style: "bg-emerald-600 hover:bg-emerald-700 text-white" },
+const NEXT_STATUS: Record<string, { label: string; to: string; variant: "primary" | "success" } | null> = {
+  drafted: { label: "Approve", to: "approved", variant: "primary" },
+  approved: { label: "Mark Applied", to: "applied", variant: "success" },
   applied: null,
   withdrawn: null,
 };
 
-function statusStyle(status: string) {
+function statusTone(status: string): "warning" | "brand" | "success" | "neutral" {
   switch (status) {
-    case "approved": return "bg-indigo-100 text-indigo-800";
-    case "applied": return "bg-emerald-100 text-emerald-800";
-    case "withdrawn": return "bg-gray-100 text-gray-500";
-    default: return "bg-amber-100 text-amber-800";
+    case "approved":
+      return "brand";
+    case "applied":
+      return "success";
+    case "withdrawn":
+      return "neutral";
+    default:
+      return "warning";
   }
 }
 
 export default function ApplicationsPage() {
   const router = useRouter();
+  const toast = useToast();
   const [apps, setApps] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -43,20 +54,35 @@ export default function ApplicationsPage() {
   const [draftingId, setDraftingId] = useState<string | null>(null);
   const draftTask = useTaskPoll();
 
+  async function load() {
+    try {
+      setApps(await api.applications.list());
+    } catch {
+      // silently fail — empty state renders
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
     if (!isLoggedIn()) {
       router.push("/login");
       return;
     }
-    load();
+    void (async () => {
+      await load();
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (draftTask.state.status === "success") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- task result is an external event
       setDraftingId(null);
+      toast.success("Draft generated — review it before approving.");
       load().then(() => {
-        const appId = (draftTask.state as { result?: { application_id?: string } }).result?.application_id;
+        const appId = (draftTask.state as { result?: { application_id?: string } }).result
+          ?.application_id;
         if (appId) setExpandedId(appId);
       });
       draftTask.reset();
@@ -68,24 +94,16 @@ export default function ApplicationsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftTask.state]);
 
-  async function load() {
-    setLoading(true);
-    try {
-      setApps(await api.applications.list());
-    } catch {
-      // silently fail
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function setStatus(id: string, status: string) {
     setError("");
     try {
       await api.applications.update(id, { status });
+      toast.success(`Application marked ${status}.`);
       await load();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      const msg = err instanceof Error ? err.message : "Update failed";
+      setError(msg);
+      toast.error(msg);
     }
   }
 
@@ -96,124 +114,140 @@ export default function ApplicationsPage() {
   }
 
   if (loading) {
-    return (
-      <div className="text-center py-16">
-        <div className="animate-spin w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full mx-auto mb-4" />
-        <p className="text-gray-500">Loading applications...</p>
-      </div>
-    );
+    return <PageSkeleton label="Loading applications…" />;
   }
 
   return (
-    <div className="space-y-8">
+    <div className="animate-fade-in space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Applications</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Generate an AI draft (cover letter + tailored skills), review it, then Approve — nothing is marked applied without you.
+        <p className="mt-1 text-sm text-gray-500">
+          Generate an AI draft (cover letter + tailored skills), review it, then
+          Approve — nothing is marked applied without you.
         </p>
       </div>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm">
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       {apps.length === 0 ? (
-        <div className="bg-white p-12 rounded-xl shadow-sm border text-center">
-          <p className="text-gray-500 mb-4">No applications yet.</p>
-          <Link href="/jobs" className="text-indigo-600 hover:underline font-medium">
-            Browse Jobs →
-          </Link>
-        </div>
+        <Card>
+          <EmptyState
+            icon="🗂️"
+            title="No applications yet"
+            description="Match against jobs and apply to create your first draft."
+            action={
+              <Link
+                href="/jobs"
+                className="text-sm font-medium text-indigo-600 hover:underline"
+              >
+                Browse Jobs →
+              </Link>
+            }
+          />
+        </Card>
       ) : (
         <div className="space-y-4">
           {apps.map((a) => {
             const next = NEXT_STATUS[a.status];
             const expanded = expandedId === a.application_id;
-            const draftSkills = Array.isArray((a.draft_resume as { skills?: string[] } | null)?.skills)
-              ? ((a.draft_resume as { skills: string[] }).skills)
+            const draftSkills = Array.isArray(
+              (a.draft_resume as { skills?: string[] } | null)?.skills
+            )
+              ? (a.draft_resume as { skills: string[] }).skills
               : [];
             return (
-              <div key={a.application_id} className="bg-white rounded-xl shadow-sm border overflow-hidden">
-                <div className="px-6 py-4 flex items-center justify-between gap-4">
-                  <div>
-                    <Link href={`/jobs/${a.job_id}`} className="text-sm font-medium hover:text-indigo-600">
+              <Card key={a.application_id} className="animate-fade-in">
+                <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                  <div className="min-w-0">
+                    <Link
+                      href={`/jobs/${a.job_id}`}
+                      className="text-sm font-medium hover:text-indigo-600"
+                    >
                       {a.job_title}
                     </Link>
                     <p className="text-xs text-gray-500">{a.company}</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs px-2 py-1 rounded-full ${statusStyle(a.status)}`}>
-                      {a.status}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={statusTone(a.status)}>{a.status}</Badge>
                     {a.status === "drafted" && (
-                      <button
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={draftingId === a.application_id}
                         onClick={() => generateDraft(a.application_id)}
-                        disabled={draftingId === a.application_id}
-                        className="text-xs px-3 py-1.5 rounded-lg font-medium border border-indigo-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                        className="border-indigo-200 text-indigo-700 hover:bg-indigo-50"
                       >
-                        {draftingId === a.application_id
-                          ? "Drafting..."
-                          : a.draft_cover_letter
-                            ? "Regenerate draft"
-                            : "Generate draft"}
-                      </button>
+                        {a.draft_cover_letter ? "Regenerate draft" : "Generate draft"}
+                      </Button>
                     )}
                     {a.draft_cover_letter && (
-                      <button
-                        onClick={() => setExpandedId(expanded ? null : a.application_id)}
-                        className="text-xs text-gray-500 hover:text-indigo-600"
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setExpandedId(expanded ? null : a.application_id)
+                        }
+                        aria-expanded={expanded}
+                        aria-controls={`draft-${a.application_id}`}
                       >
                         {expanded ? "Hide draft" : "View draft"}
-                      </button>
+                      </Button>
                     )}
                     {next && (
-                      <button
+                      <Button
+                        size="sm"
+                        variant={next.variant}
                         onClick={() => setStatus(a.application_id, next.to)}
-                        className={`text-xs px-3 py-1.5 rounded-lg font-medium ${next.style}`}
                       >
                         {next.label}
-                      </button>
+                      </Button>
                     )}
                     {a.status !== "withdrawn" && a.status !== "applied" && (
-                      <button
+                      <Button
+                        size="sm"
+                        variant="ghost"
                         onClick={() => setStatus(a.application_id, "withdrawn")}
-                        className="text-xs px-3 py-1.5 rounded-lg text-gray-500 hover:text-red-600 hover:bg-gray-100"
+                        className="hover:bg-rose-50 hover:text-rose-600"
                       >
                         Withdraw
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
                 {expanded && a.draft_cover_letter && (
-                  <div className="border-t px-6 py-4 space-y-4 bg-gray-50/50">
+                  <div
+                    id={`draft-${a.application_id}`}
+                    className="space-y-4 border-t bg-gray-50/50 px-5 py-4 sm:px-6"
+                  >
                     <div>
-                      <h3 className="text-sm font-semibold mb-2">Cover letter draft</h3>
-                      <pre className="text-sm whitespace-pre-wrap font-sans text-gray-700 bg-white border rounded-lg p-4">
+                      <h3 className="mb-2 text-sm font-semibold">
+                        Cover letter draft
+                      </h3>
+                      <pre className="whitespace-pre-wrap rounded-lg border bg-white p-4 font-sans text-sm text-gray-700">
                         {a.draft_cover_letter}
                       </pre>
                     </div>
                     {draftSkills.length > 0 && (
                       <div>
-                        <h3 className="text-sm font-semibold mb-2">Tailored skills order</h3>
+                        <h3 className="mb-2 text-sm font-semibold">
+                          Tailored skills order
+                        </h3>
                         <div className="flex flex-wrap gap-1.5">
                           {draftSkills.map((s, i) => (
-                            <span
-                              key={`${s}-${i}`}
-                              className={`text-xs px-2 py-0.5 rounded-full ${
-                                i < 3 ? "bg-indigo-100 text-indigo-700" : "bg-gray-100 text-gray-600"
-                              }`}
-                            >
+                            <Badge key={`${s}-${i}`} tone={i < 3 ? "brand" : "neutral"}>
                               {s}
-                            </span>
+                            </Badge>
                           ))}
                         </div>
                       </div>
                     )}
                   </div>
                 )}
-              </div>
+              </Card>
             );
           })}
         </div>

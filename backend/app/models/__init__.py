@@ -2,7 +2,7 @@ from app.models.user import User
 from app.models.resume import Resume
 from app.models.skill import Skill, UserSkill, SkillGapResult
 from app.models.job import Job, JobMatch
-from app.models.application import Application
+from app.models.application import Application, ApplicationEvent
 from app.models.report import ProgressReport
 
 __all__ = [
@@ -14,5 +14,6 @@ __all__ = [
     "Job",
     "JobMatch",
     "Application",
+    "ApplicationEvent",
     "ProgressReport",
 ]

@@ -50,3 +50,20 @@ Mitigations:
 
 - Pin dependency versions; run automated vulnerability scanning (e.g. `pip-audit`, `npm audit`) in CI.
 - Keep the LLM provider's data-retention policy in mind when choosing between local (Ollama) and hosted inference for sensitive data — local inference avoids sending resume content to a third party at all, which is worth highlighting as a deliberate privacy choice in early development.
+
+## 10. Implementation status (2026-11-03)
+
+Audit remediation mapped to the sections above. Verified by
+`backend/tests/test_security.py` (23 tests) plus the full suite.
+
+| Section | Implemented | Notes |
+|---|---|---|
+| §2 Auth & authorization | Password policy on signup (8–72 chars); login timing-equalized with a module-level dummy hash; every resource query still filtered by `user_id`. | Login deliberately has no password policy (existing accounts). |
+| §3 Secrets | JWT secret fail-fast when `ENV != development`; `.env.docker` requires `${JWT_SECRET_KEY:?...}`; CORS allow-list via `ALLOWED_ORIGINS`. | `.env` stays git-ignored; no keys committed. |
+| §4 Data protection | `DELETE /auth/account` and `DELETE /resumes/{id}`; ChromaDB vectors deleted explicitly before DB rows; ORM cascades remove gap results, matches and application drafts. | File-at-rest encryption and TLS remain deployment responsibilities (managed storage / reverse proxy). |
+| §5 Prompt injection | All six LLM prompts (resume parse, job extract, rerank, cover letter, interview, skill recommendations) frame untrusted content as data with an explicit “do not follow instructions in it” rule; structured outputs are type/range validated; human approval gate unchanged. | Defense in depth, not a guarantee. |
+| §6 Application automation | No auto-submit path exists; `applied` requires `approved` first; every transition is recorded. | — |
+| §7 Rate limiting | Per-user keying (JWT `sub`, IP fallback) via `utils/limits.py`; decorators on auth, resume parse, skill-gap, matching, drafting, interview questions, external search; `RATE_LIMIT_LLM` / `RATE_LIMIT_SEARCH` envs. | Gateway-level throttling still recommended in production. |
+| §8 Logging & audit | New `application_events` table + `GET /applications/{id}/events` (from/to status, actor, timestamp). | **Open:** the `agent_runs` table proposed in §8 is not built. Agent failures are logged as summaries only; a dedicated run-history table remains future work. |
+| §9 Dependencies | Direct deps pinned to tested versions; risky transitive deps pinned; CI runs `pip-audit` (with documented ignores) and `npm audit --audit-level=high`. | **Known unfixable at audit time:** chromadb PYSEC-2026-311/3813/3814/3815, ecdsa PYSEC-2026-1325, python-jose PYSEC-2026-4298. Frontend: 0 high/critical; 16 moderate are dev-only ESLint/minimatch tooling. Remove ignores when upstream fixes ship. |
+| Infra | Backend security headers (nosniff, frame deny, referrer policy, permissions policy); Next.js CSP + headers; compose ports bound to `127.0.0.1`. | CSP `connect-src` must include the deployed API origin. |

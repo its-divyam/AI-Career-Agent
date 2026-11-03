@@ -1,6 +1,6 @@
 # Phase 4 Plan
 
-**Date:** 2026-10-19 · **Status:** planned (not started)  
+**Date:** 2026-10-19 · **Status:** complete (2026-10-31 — all items implemented; see `docs/CHANGELOG.md` Phase 4 entry)  
 **Predecessor:** `docs/phase3_plan.md` (complete)
 
 Phase 4 hardens quality and expands intelligence on top of the completed Phase 3 foundation. Items are ordered by value-to-effort; each is small enough to land independently with tests.

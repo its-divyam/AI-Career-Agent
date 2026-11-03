@@ -1,5 +1,6 @@
 import logging
 import time
+import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,7 @@ from slowapi.errors import RateLimitExceeded
 from app.config import settings
 from app.api import auth, resume, skill_gap, health, jobs, applications, task_routes, reports
 from app.utils.limits import limiter
+from app.utils import metrics
 
 logger = logging.getLogger("skillgraph.access")
 logging.basicConfig(level=logging.INFO)
@@ -25,25 +27,64 @@ app.add_middleware(SlowAPIMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    # Env-driven (security.md §10) — a hardcoded localhost list silently
+    # breaks real deployments and tempts people to allow "*".
+    allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+def _route_pattern(request: Request) -> str:
+    """Low-cardinality route label: the matched route path when known,
+    else the raw path (health/middleware-unmatched)."""
+    route = request.scope.get("route")
+    path = getattr(route, "path", None)
+    return path or request.url.path
+
+
 @app.middleware("http")
 async def access_log_and_timing(request: Request, call_next):
     start = time.perf_counter()
-    response = await call_next(request)
-    duration_ms = (time.perf_counter() - start) * 1000
-    response.headers["X-Process-Time-Ms"] = f"{duration_ms:.1f}"
+    # Phase 4.5: correlation id — honor inbound, else mint one.
+    request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:16]
+    try:
+        response = await call_next(request)
+    except Exception:
+        duration_s = time.perf_counter() - start
+        metrics.observe_request(
+            request.method, _route_pattern(request), 500, duration_s
+        )
+        logger.error(
+            "%s %s -> 500 (%.1f ms) request_id=%s",
+            request.method,
+            request.url.path,
+            duration_s * 1000,
+            request_id,
+        )
+        raise
+    duration_s = time.perf_counter() - start
+    response.headers["X-Process-Time-Ms"] = f"{duration_s * 1000:.1f}"
+    response.headers["X-Request-Id"] = request_id
+    # Baseline security headers (security.md §10): the API returns JSON only,
+    # so a strict CSP + no-sniff + frame-deny is safe for every response.
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault(
+        "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+    )
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    metrics.observe_request(
+        request.method, _route_pattern(request), response.status_code, duration_s
+    )
     logger.info(
-        "%s %s -> %s (%.1f ms)",
+        "%s %s -> %s (%.1f ms) request_id=%s",
         request.method,
         request.url.path,
         response.status_code,
-        duration_ms,
+        duration_s * 1000,
+        request_id,
     )
     return response
 

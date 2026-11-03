@@ -20,4 +20,7 @@ class Resume(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     user = relationship("User", back_populates="resumes")
-    applications = relationship("Application", back_populates="resume")
+    # Deleting a resume removes everything derived from it (drafts contain
+    # its data); vector chunks are deleted explicitly in the API route.
+    applications = relationship("Application", back_populates="resume", cascade="all, delete-orphan")
+    skill_gap_results = relationship("SkillGapResult", back_populates="resume", cascade="all, delete-orphan")

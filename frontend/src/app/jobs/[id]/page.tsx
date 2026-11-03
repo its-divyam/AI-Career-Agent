@@ -5,6 +5,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { isLoggedIn } from "@/lib/auth";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardBody } from "@/components/ui/Card";
+import { SelectField } from "@/components/ui/Field";
+import { PageSkeleton } from "@/components/ui/Skeleton";
+import { useToast } from "@/components/ui/Toast";
 
 interface Job {
   job_id: string;
@@ -12,8 +18,29 @@ interface Job {
   title: string;
   company: string | null;
   location: string | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string | null;
   raw_description: string | null;
   structured_requirements: { skills?: string[] } | null;
+}
+
+function formatSalary(job: Job | null): string | null {
+  if (!job) return null;
+  const { salary_min: min, salary_max: max, salary_currency: currency } = job;
+  if (min == null && max == null) return null;
+  const symbol = currency === "USD" ? "$" : "";
+  const suffix = currency && currency !== "USD" ? ` ${currency}` : "";
+  const fmt = (n: number) =>
+    symbol + Math.round(n).toLocaleString("en-US") + suffix;
+  if (min != null && max != null) return `${fmt(min)} – ${fmt(max)}`;
+  return (min != null ? `From ${fmt(min)}` : `Up to ${fmt(max!)}`) as string;
+}
+
+function scoreTone(score: number) {
+  if (score >= 70) return "text-emerald-600";
+  if (score >= 40) return "text-amber-600";
+  return "text-rose-600";
 }
 
 interface Resume {
@@ -26,6 +53,7 @@ export default function JobDetailPage() {
   const router = useRouter();
   const params = useParams();
   const jobId = params.id as string;
+  const toast = useToast();
 
   const [job, setJob] = useState<Job | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
@@ -35,18 +63,9 @@ export default function JobDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [applying, setApplying] = useState(false);
-
-  useEffect(() => {
-    if (!isLoggedIn()) {
-      router.push("/login");
-      return;
-    }
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId]);
+  const [matching, setMatching] = useState(false);
 
   async function load() {
-    setLoading(true);
     try {
       const [jobData, resumesData] = await Promise.all([
         api.jobs.get(jobId),
@@ -62,21 +81,38 @@ export default function JobDetailPage() {
     }
   }
 
+  useEffect(() => {
+    if (!isLoggedIn()) {
+      router.push("/login");
+      return;
+    }
+    void (async () => {
+      await load();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId]);
+
   async function checkMatch() {
     if (!resumeId) return;
     setError("");
+    setMatching(true);
     try {
       const res = await api.matches.run(resumeId, jobId);
       const m = res.matches[0];
       if (m) {
         setScore(m.match_score);
         setGap(m.skill_gap);
+        toast.success(`Match score: ${m.match_score}%.`);
       } else {
         setScore(0);
         setGap([]);
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Matching failed");
+      const msg = err instanceof Error ? err.message : "Matching failed";
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setMatching(false);
     }
   }
 
@@ -86,28 +122,31 @@ export default function JobDetailPage() {
     setError("");
     try {
       await api.applications.create(jobId, resumeId);
+      toast.success("Application created as a draft.");
       router.push("/applications");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to apply");
+      const msg = err instanceof Error ? err.message : "Failed to apply";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setApplying(false);
     }
   }
 
   if (loading) {
-    return (
-      <div className="text-center py-16">
-        <div className="animate-spin w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full mx-auto mb-4" />
-        <p className="text-gray-500">Loading job...</p>
-      </div>
-    );
+    return <PageSkeleton label="Loading job…" />;
   }
 
   if (error && !job) {
     return (
-      <div className="max-w-2xl mx-auto">
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700">{error}</div>
-        <Link href="/jobs" className="text-indigo-600 hover:underline mt-4 inline-block">
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+        >
+          {error}
+        </div>
+        <Link href="/jobs" className="text-sm text-indigo-600 hover:underline">
           ← Back to Jobs
         </Link>
       </div>
@@ -115,85 +154,121 @@ export default function JobDetailPage() {
   }
 
   const required = job?.structured_requirements?.skills ?? [];
+  const salary = formatSalary(job);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="mx-auto max-w-3xl animate-fade-in space-y-6">
       <Link href="/jobs" className="text-sm text-indigo-600 hover:underline">
         ← Back to Jobs
       </Link>
 
-      <div className="bg-white p-6 rounded-xl shadow-sm border">
-        <div className="flex items-start justify-between mb-2">
-          <div>
-            <h1 className="text-2xl font-bold">{job?.title}</h1>
-            <p className="text-gray-500">{job?.company} {job?.location ? `· ${job.location}` : ""}</p>
-          </div>
-          {score !== null && (
-            <span className={`text-3xl font-bold ${score >= 70 ? "text-emerald-600" : score >= 40 ? "text-amber-600" : "text-rose-600"}`}>
-              {score}%
-            </span>
-          )}
-        </div>
-
-        {job?.raw_description && (
-          <p className="text-sm text-gray-600 mt-4 whitespace-pre-line">{job.raw_description}</p>
-        )}
-
-        {required.length > 0 && (
-          <div className="mt-4">
-            <h3 className="font-medium mb-2 text-sm">Required skills</h3>
-            <div className="flex flex-wrap gap-2">
-              {required.map((s, i) => (
-                <span
-                  key={i}
-                  className={`text-xs px-2 py-1 rounded-full ${gap.includes(s) ? "bg-rose-100 text-rose-800" : "bg-indigo-100 text-indigo-800"}`}
-                >
-                  {s}
-                </span>
-              ))}
+      <Card>
+        <CardBody className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold">{job?.title}</h1>
+              <p className="text-gray-500">
+                {job?.company}
+                {job?.location ? ` · ${job.location}` : ""}
+              </p>
+              <p className="mt-1 text-sm">
+                {salary ? (
+                  <Badge tone="success">{salary}</Badge>
+                ) : (
+                  <span className="text-gray-400">No salary data</span>
+                )}
+              </p>
+              {job?.source && (
+                <p className="mt-2 text-xs uppercase tracking-wide text-gray-400">
+                  Source: {job.source}
+                </p>
+              )}
             </div>
+            {score !== null && (
+              <div className="text-right">
+                <p className={`text-3xl font-bold ${scoreTone(score)}`}>
+                  {score}%
+                </p>
+                <p className="text-xs text-gray-500">match</p>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          {job?.raw_description && (
+            <p className="whitespace-pre-line text-sm text-gray-600">
+              {job.raw_description}
+            </p>
+          )}
+
+          {required.length > 0 && (
+            <div>
+              <h2 className="mb-2 text-sm font-medium">Required skills</h2>
+              <div className="flex flex-wrap gap-2">
+                {required.map((s, i) => (
+                  <Badge key={i} tone={gap.includes(s) ? "danger" : "brand"}>
+                    {s}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 text-sm">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+        >
           {error}
         </div>
       )}
 
-      {resumes.length > 0 && (
-        <div className="bg-white p-6 rounded-xl shadow-sm border flex flex-col md:flex-row gap-4 md:items-end">
-          <div className="flex-1">
-            <label className="block text-sm font-medium mb-1">Check match with resume</label>
-            <select
-              value={resumeId}
-              onChange={(e) => setResumeId(e.target.value)}
-              className="w-full border rounded-lg px-3 py-2"
+      {resumes.length === 0 ? (
+        <Card>
+          <CardBody className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-gray-600">
+              Upload a resume to check your match and apply.
+            </p>
+            <Link
+              href="/upload"
+              className="text-sm font-medium text-indigo-600 hover:underline"
             >
-              {resumes.map((r) => (
-                <option key={r.resume_id} value={r.resume_id}>
-                  {r.target_role} (ATS {r.ats_score})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={checkMatch}
-              className="border border-gray-300 px-4 py-2 rounded-lg text-sm hover:bg-gray-100"
-            >
-              Check Match
-            </button>
-            <button
-              onClick={apply}
-              disabled={applying}
-              className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {applying ? "Applying..." : "Apply"}
-            </button>
-          </div>
-        </div>
+              Upload Resume →
+            </Link>
+          </CardBody>
+        </Card>
+      ) : (
+        <Card>
+          <CardBody className="flex flex-col gap-4 md:flex-row md:items-end">
+            <div className="flex-1">
+              <SelectField
+                label="Check match with resume"
+                value={resumeId}
+                onChange={(e) => setResumeId(e.target.value)}
+              >
+                {resumes.map((r) => (
+                  <option key={r.resume_id} value={r.resume_id}>
+                    {r.target_role} (ATS {r.ats_score})
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                onClick={checkMatch}
+                loading={matching}
+                disabled={!resumeId}
+              >
+                Check Match
+              </Button>
+              <Button onClick={apply} loading={applying} disabled={!resumeId}>
+                Apply
+              </Button>
+            </div>
+          </CardBody>
+        </Card>
       )}
     </div>
   );

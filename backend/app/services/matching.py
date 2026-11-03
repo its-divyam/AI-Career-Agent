@@ -54,7 +54,13 @@ async def run_and_persist_matches(
         raise JobNotFoundError(job_id)
 
     job_inputs = [{"job_id": str(j.id), "requirements": job_requirements(j)} for j in jobs]
-    scored = await run_matching(user_id, str(resume.id), resume_skills, job_inputs, top_n)
+    jobs_meta = {
+        str(j.id): {"title": j.title, "company": j.company, "location": j.location}
+        for j in jobs
+    }
+    scored = await run_matching(
+        user_id, str(resume.id), resume_skills, job_inputs, top_n, jobs_meta=jobs_meta
+    )
 
     scored_ids = [s["job_id"] for s in scored]
     if scored_ids:
@@ -66,15 +72,17 @@ async def run_and_persist_matches(
     by_id = {str(j.id): j for j in jobs}
     matches = []
     for s in scored:
+        reasons = dict(s.get("match_reasons") or {})
+        if s.get("rank") is not None:
+            reasons["rank"] = s["rank"]
         session.add(JobMatch(
             user_id=user_id,
             job_id=s["job_id"],
             match_score=s["match_score"],
-            match_reasons=s["match_reasons"],
+            match_reasons=reasons,
             skill_gap=s["skill_gap"],
         ))
         job = by_id[s["job_id"]]
-        reasons = s.get("match_reasons", {})
         matched = reasons.get("matched", [])
         total = reasons.get("total_required", 0)
         matches.append({
@@ -82,6 +90,7 @@ async def run_and_persist_matches(
             "title": job.title,
             "company": job.company,
             "match_score": s["match_score"],
+            "rank": s.get("rank"),
             "match_reasons": [f"{len(matched)} of {total} required skills matched"]
             + [f"Matched: {m}" for m in matched],
             "skill_gap": list((s.get("skill_gap", {}) or {}).get("missing", [])),

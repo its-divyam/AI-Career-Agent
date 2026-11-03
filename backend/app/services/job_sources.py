@@ -11,10 +11,17 @@ from html import unescape
 
 import httpx
 
-SOURCES = ("remotive", "arbeitnow", "remoteok")
+SOURCES = ("remotive", "arbeitnow", "remoteok", "adzuna")
 
 _TIMEOUT = 15.0
 _USER_AGENT = "Skillgraph/1.0 (career-agent academic project)"
+
+
+def adzuna_configured() -> bool:
+    """True when Adzuna credentials are present (Phase 4.6)."""
+    from app.config import settings
+
+    return bool(settings.ADZUNA_APP_ID and settings.ADZUNA_APP_KEY)
 
 
 def strip_html(text: str | None) -> str:
@@ -42,19 +49,39 @@ def _parse_unix(value) -> datetime | None:
         return None
 
 
+def _parse_salary(value) -> float | None:
+    """Coerce an API salary field to a positive float, else None."""
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
+
+
 async def search_external(
     keywords: str = "",
     location: str = "",
     sources: list[str] | None = None,
     limit: int = 10,
 ) -> dict:
+    explicitly_requested = bool(sources)
     wanted = [s for s in (sources or list(SOURCES)) if s in SOURCES] or list(SOURCES)
+    # Adzuna is opt-in via credentials: silently skipped when part of the
+    # default fan-out, but an explicit request without keys gets an error.
+    if not adzuna_configured():
+        if explicitly_requested and "adzuna" in wanted:
+            return {
+                "results": [],
+                "errors": {"adzuna": "not configured (set ADZUNA_APP_ID and ADZUNA_APP_KEY)"},
+            }
+        wanted = [s for s in wanted if s != "adzuna"]
     limit = max(1, min(int(limit or 10), 25))
 
     adapters = {
         "remotive": _search_remotive,
         "arbeitnow": _search_arbeitnow,
         "remoteok": _search_remoteok,
+        "adzuna": _search_adzuna,
     }
 
     results: list[dict] = []
@@ -102,6 +129,9 @@ async def _search_remotive(
                 "description": strip_html(j.get("description"))[:4000] or None,
                 "url": j.get("url"),
                 "posted_at": _parse_iso(j.get("publication_date")),
+                "salary_min": _parse_salary(j.get("salary_min")),
+                "salary_max": _parse_salary(j.get("salary_max")),
+                "salary_currency": str(j.get("salary_currency") or "")[:8] or None,
             }
         )
     return out
@@ -143,6 +173,63 @@ async def _search_arbeitnow(
                 "description": description[:4000] or None,
                 "url": f"https://www.arbeitnow.com/job/{slug}" if slug else None,
                 "posted_at": _parse_unix(j.get("posted_at")),
+                # Arbeitnow's API exposes no salary fields.
+                "salary_min": None,
+                "salary_max": None,
+                "salary_currency": None,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+async def _search_adzuna(
+    client: httpx.AsyncClient, keywords: str, location: str, limit: int
+) -> list[dict]:
+    """Premium source (Phase 4.6). Only reached when credentials are set."""
+    from app.config import settings
+
+    params: dict = {
+        "app_id": settings.ADZUNA_APP_ID,
+        "app_key": settings.ADZUNA_APP_KEY,
+        "results_per_page": min(limit, 25),
+        "content-type": "application/json",
+    }
+    if keywords.strip():
+        params["what"] = keywords.strip()
+    if location.strip():
+        params["where"] = location.strip()
+
+    resp = await client.get(
+        f"https://api.adzuna.com/v1/api/jobs/{settings.ADZUNA_COUNTRY}/search/1",
+        params=params,
+    )
+    resp.raise_for_status()
+    jobs = resp.json().get("results") or []
+
+    out = []
+    for j in jobs:
+        if not isinstance(j, dict) or j.get("id") in (None, ""):
+            continue
+        title = strip_html(j.get("title"))
+        if not title:
+            continue
+        company = strip_html((j.get("company") or {}).get("display_name"))
+        loc = strip_html((j.get("location") or {}).get("display_name")) or None
+        out.append(
+            {
+                "source": "adzuna",
+                "external_id": str(j["id"]),
+                "title": title,
+                "company": company or None,
+                "location": loc,
+                "description": strip_html(j.get("description"))[:4000] or None,
+                "url": j.get("redirect_url"),
+                "posted_at": _parse_iso(j.get("created")),
+                "salary_min": _parse_salary(j.get("salary_min")),
+                "salary_max": _parse_salary(j.get("salary_max")),
+                "salary_currency": None,  # Adzuna returns localized amounts
             }
         )
         if len(out) >= limit:
@@ -186,6 +273,10 @@ async def _search_remoteok(
                 "description": description[:4000] or None,
                 "url": j.get("url"),
                 "posted_at": _parse_iso(j.get("date")),
+                # RemoteOK documents salary in USD; no currency field.
+                "salary_min": _parse_salary(j.get("salary_min")),
+                "salary_max": _parse_salary(j.get("salary_max")),
+                "salary_currency": "USD" if (j.get("salary_min") or j.get("salary_max")) else None,
             }
         )
         if len(out) >= limit:

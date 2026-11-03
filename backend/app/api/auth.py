@@ -7,9 +7,14 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.auth import AuthSignup, AuthLogin, AuthResponse
 from app.utils.auth import hash_password, verify_password, create_access_token
+from app.utils.dependencies import get_current_user
 from app.utils.limits import limiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# Burned when the email doesn't exist so login stays timing-uniform
+# (an early "no such user" return would be a user-enumeration oracle).
+_DUMMY_HASH = hash_password("timing-equalizer-not-a-real-password")
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -40,8 +45,34 @@ async def login(
 ):
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
-    if not user or not verify_password(body.password, user.hashed_password):
+    if user is None:
+        # Always run bcrypt against *something* so response time does not
+        # reveal whether the email is registered (timing-equalized login).
+        verify_password(body.password, _DUMMY_HASH)
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not verify_password(body.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     token = create_access_token(str(user.id))
     return AuthResponse(user_id=str(user.id), email=user.email, access_token=token)
+
+
+@router.delete("/account")
+async def delete_account(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete the account and ALL associated data (security.md §4):
+    resumes, parsed content, application drafts + audit events, matches,
+    gap analyses, skills, weekly reports, and vector-store embeddings.
+    The JWT becomes invalid immediately (the row is gone)."""
+    from app.rag.store import delete_user_vectors
+
+    await delete_user_vectors(user.id)
+    user_id = str(user.id)  # capture before the flush below deletes the row
+
+    # ORM cascades (User → resumes → gap results/applications → events,
+    # plus user_skills, job_matches, progress_reports) remove the rows.
+    await db.delete(user)
+    await db.flush()
+    return {"user_id": user_id, "deleted": True}

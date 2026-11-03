@@ -121,3 +121,40 @@ async def query_resume_chunks(
         embedding_fn,
         path,
     )
+
+
+def _delete_resume_vectors_sync(user_id: str, resume_id: str, path: str | None = None) -> int:
+    collection = get_collection(RESUMES_COLLECTION, None, path)
+    before = collection.count()
+    collection.delete(
+        where={"$and": [
+            {"user_id": {"$eq": user_id}},
+            {"resume_id": {"$eq": resume_id}},
+        ]}
+    )
+    return max(0, before - collection.count())
+
+
+async def delete_resume_vectors(user_id: str, resume_id: str) -> int:
+    """Remove a resume's chunks from the vector store (security.md §4 —
+    deleted data must not linger in embeddings). Best-effort by design:
+    callers proceed with the DB delete even if the vector store is down."""
+    try:
+        return await asyncio.to_thread(_delete_resume_vectors_sync, user_id, resume_id)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _delete_user_vectors_sync(user_id: str, path: str | None = None) -> int:
+    collection = get_collection(RESUMES_COLLECTION, None, path)
+    before = collection.count()
+    collection.delete(where={"user_id": {"$eq": user_id}})
+    return max(0, before - collection.count())
+
+
+async def delete_user_vectors(user_id: str) -> int:
+    """Remove every chunk belonging to an account (account deletion)."""
+    try:
+        return await asyncio.to_thread(_delete_user_vectors_sync, user_id)
+    except Exception:  # noqa: BLE001
+        return 0

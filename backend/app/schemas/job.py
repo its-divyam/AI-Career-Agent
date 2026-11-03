@@ -15,6 +15,7 @@ class JobMatchItem(BaseModel):
     title: str
     company: str | None = None
     match_score: float
+    rank: int | None = None
     match_reasons: list[str] = []
     skill_gap: list[str] = []
 
@@ -30,6 +31,9 @@ class JobDetail(BaseModel):
     title: str
     company: str | None = None
     location: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None
     raw_description: str | None = None
     structured_requirements: dict | None = None
 
@@ -65,6 +69,9 @@ class ExternalJobItem(BaseModel):
     description: str | None = None
     url: str | None = None
     posted_at: datetime | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None
 
 
 class ExternalJobSearchResponse(BaseModel):
@@ -79,3 +86,6 @@ class ExternalJobImportRequest(BaseModel):
     company: str | None = None
     location: str | None = None
     description: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None

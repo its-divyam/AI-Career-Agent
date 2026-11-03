@@ -3,6 +3,12 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.job_agent import score_match
+from app.agents.rerank_agent import (
+    apply_rerank,
+    deterministic_rank,
+    rerank_jobs,
+)
+from app.config import settings
 
 
 class MatchState(TypedDict, total=False):
@@ -12,7 +18,8 @@ class MatchState(TypedDict, total=False):
     resume_id: str
     resume_skills: list[str]
     jobs: list[dict]  # each: {job_id, requirements: [...]}
-    scored: list[dict]  # each: {job_id, match_score, match_reasons, skill_gap}
+    jobs_meta: dict  # job_id -> {title, company} (rerank context)
+    scored: list[dict]  # each: {job_id, match_score, match_reasons, skill_gap, rank}
     top_n: int
 
 
@@ -32,6 +39,25 @@ async def score_node(state: MatchState) -> dict:
     return {"scored": scored}
 
 
+async def rerank_node(state: MatchState) -> dict:
+    """Phase 4.1: LLM re-orders the top-N candidates (validated permutation);
+    everything else keeps the deterministic score order. Always stamps `rank`."""
+    scored = state.get("scored", [])
+    top_n = settings.LLM_RERANK_TOP_N
+    head, tail = scored[:top_n], scored[top_n:]
+
+    ordered_ids = await rerank_jobs(
+        state.get("resume_skills", []), head, state.get("jobs_meta", {})
+    )
+    if ordered_ids:
+        head = apply_rerank(head, ordered_ids)
+    else:
+        head = deterministic_rank(head)
+    # Tail keeps score order; ranks continue after the head.
+    tail = [dict(s, rank=top_n + i) for i, s in enumerate(tail, start=1)]
+    return {"scored": head + tail}
+
+
 async def rank_node(state: MatchState) -> dict:
     top_n = state.get("top_n") or len(state.get("scored", []))
     return {"scored": state.get("scored", [])[:top_n]}
@@ -40,9 +66,11 @@ async def rank_node(state: MatchState) -> dict:
 def build_match_graph():
     graph = StateGraph(MatchState)
     graph.add_node("score", score_node)
+    graph.add_node("rerank", rerank_node)
     graph.add_node("rank", rank_node)
     graph.add_edge(START, "score")
-    graph.add_edge("score", "rank")
+    graph.add_edge("score", "rerank")
+    graph.add_edge("rerank", "rank")
     graph.add_edge("rank", END)
     return graph.compile()
 
@@ -64,14 +92,17 @@ async def run_matching(
     jobs: list[dict],
     top_n: int = 20,
     graph=None,
+    jobs_meta: dict | None = None,
 ) -> list[dict]:
-    """Score + rank jobs. Returns the scored list (persistence is the route's job)."""
+    """Score + rerank + rank jobs. Returns the scored list (persistence is
+    the route's job)."""
     compiled = graph or get_match_graph()
     final = await compiled.ainvoke({
         "user_id": user_id,
         "resume_id": resume_id,
         "resume_skills": resume_skills,
         "jobs": jobs,
+        "jobs_meta": jobs_meta or {},
         "top_n": top_n,
     })
     return final.get("scored", [])

@@ -30,7 +30,7 @@ async function request<T>(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { message: res.statusText } }));
-    throw new Error(err.error?.message || "Request failed");
+    throw new Error(err.error?.message || res.statusText || "Request failed");
   }
 
   return res.json();
@@ -87,6 +87,7 @@ export const api = {
         have: string[];
         missing: string[];
         recommendations: { skill: string; project_idea: string; resource: string }[];
+        interview_questions: { questions: { skill: string | null; question: string }[]; method: string } | null;
         created_at: string | null;
       }[]>("/skill-gap"),
     compute: (resumeId: string, targetRole: string) =>
@@ -98,6 +99,13 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ resume_id: resumeId, target_role: targetRole }),
       }),
+    interviewQuestions: (gapId: string) =>
+      request<{
+        skill_gap_id: string;
+        target_role: string;
+        questions: { skill: string | null; question: string }[];
+        method: string;
+      }>(`/skill-gap/${gapId}/interview-questions`, { method: "POST" }),
   },
   health: {
     // /health is mounted at the app root, NOT under /api/v1.
@@ -126,6 +134,9 @@ export const api = {
         title: string;
         company: string | null;
         location: string | null;
+        salary_min: number | null;
+        salary_max: number | null;
+        salary_currency: string | null;
         raw_description: string | null;
         structured_requirements: { skills?: string[] } | null;
       }>(`/jobs/${id}`),
@@ -145,6 +156,9 @@ export const api = {
           description: string | null;
           url: string | null;
           posted_at: string | null;
+          salary_min: number | null;
+          salary_max: number | null;
+          salary_currency: string | null;
         }[];
         errors: Record<string, string>;
       }>("/jobs/external/search", {
@@ -163,6 +177,9 @@ export const api = {
       company?: string | null;
       location?: string | null;
       description?: string | null;
+      salary_min?: number | null;
+      salary_max?: number | null;
+      salary_currency?: string | null;
     }) =>
       request<{ job_id: string }>("/jobs/external/import", {
         method: "POST",
@@ -250,6 +267,7 @@ export const api = {
         task_id: string;
         status: string;
         result?: {
+          skill_gap_id?: string;
           have: string[];
           missing: string[];
           recommendations: { skill: string; project_idea: string; resource: string }[];

@@ -1,23 +1,46 @@
-fastapi>=0.115.0
-uvicorn[standard]>=0.34.0
-sqlalchemy[asyncio]>=2.0.0
-aiosqlite>=0.20.0
-asyncpg>=0.29.0
-alembic>=1.15.0
-pydantic>=2.11.0
-pydantic-settings>=2.9.0
-python-jose[cryptography]>=3.4.0
-bcrypt>=4.0.0
-python-multipart>=0.0.20
-pdfplumber>=0.11.0
-python-docx>=1.1.0
-chromadb>=1.0.0
-langgraph>=1.0.0
-httpx>=0.28.0
-celery[redis]>=5.5.0
-redis>=5.3.0
-pytest>=8.0.0
-pytest-asyncio>=0.24.0
-email-validator>=2.0.0
-slowapi>=0.1.9
-limits>=4.0.0
+# Direct dependencies pinned to the tested versions (security.md §9).
+# Regenerate with: pip freeze (direct deps only) after upgrading + running
+# the full suite. CI runs `pip-audit` against this file.
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+sqlalchemy[asyncio]==2.0.52
+aiosqlite==0.22.1
+asyncpg==0.31.0
+alembic==1.19.2
+pydantic==2.13.5
+pydantic-settings==2.15.0
+python-jose[cryptography]==3.5.0
+bcrypt==5.0.0
+python-multipart==0.0.32
+pdfplumber==0.11.10
+python-docx==1.2.0
+chromadb==1.5.9
+langgraph==1.2.11
+httpx==0.28.1
+celery[redis]==5.6.3
+redis==6.4.0
+pytest==9.1.1
+pytest-asyncio==1.4.0
+email-validator==2.3.0
+slowapi==0.1.10
+limits==5.8.0
+
+# Transitive security pins (security.md §9): newer than what the resolvers
+# would otherwise pull, fixing known CVEs in indirect dependencies. Verified
+# with `pip check` + the full suite; `pip-audit` runs in CI.
+aiohttp==3.14.5
+certifi==2026.10.23
+dnspython==2.9.1
+filelock==4.2.7
+langgraph-sdk==0.4.11
+multidict==7.2.1
+oauthlib==4.0.1
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-common==1.45.2
+opentelemetry-exporter-otlp-proto-grpc==1.45.2
+opentelemetry-proto==1.45.2
+opentelemetry-semantic-conventions==0.66b2
+pillow==13.0.0
+pyasn1==0.6.5
+urllib3==2.8.0

@@ -14,12 +14,15 @@
 
 ## 3. CI/CD
 
-- GitHub Actions pipeline:
-  1. Lint + type-check (backend: `ruff`/`mypy`; frontend: `eslint`/`tsc`)
-  2. Run test suite from `testing.md` (unit + integration, mocked externals)
-  3. Build Docker images
-  4. Deploy to staging automatically on merge to `main`
-  5. Manual promotion step to production
+- GitHub Actions pipeline (`.github/workflows/ci.yml`):
+  1. Backend: install pinned `requirements.txt`, run `pytest tests/ -v`, then
+     `pip-audit` (documented ignores only for advisories with no fixed release).
+  2. Frontend: `npm ci`, `npm audit --audit-level=high`, `npm test`, `npm run build`.
+  3. On push to `main` after both jobs: build the API and web Docker images,
+     tagged with the commit SHA (registry push steps are present but commented
+     out until a registry exists).
+- Lint/type-check runs inside `next build` (TypeScript) and `npm run lint`
+  (ESLint flat config). Add backend `ruff`/`mypy` as a future gate.
 - Run the golden-set LLM evaluation as a separate, less frequent workflow (nightly or on prompt/model changes) since it costs real API calls and takes longer.
 
 ## 4. Infrastructure options (pick based on budget/scale)
@@ -56,3 +59,35 @@ Start in the left column — this project doesn't need Kubernetes on day one, an
 
 - Set hard per-user rate limits (see `security.md`) before any public rollout — an uncapped LLM-calling endpoint is the single most common way a side project generates an unexpectedly large bill.
 - Default to the local/Ollama path for development and low-stakes extraction tasks; reserve hosted-API calls for generation-quality-sensitive steps (cover letters, final ranking).
+
+## 9. Security configuration checklist (implemented)
+
+Set these before exposing the API:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ENV` | `development` | Any value other than `development` makes the app **fail fast at import** if `JWT_SECRET_KEY` is still the public default. |
+| `JWT_SECRET_KEY` | public default | Signing key for bearer tokens. Must be a long random value in staging/production. |
+| `ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS allow-list. Add the real frontend origin(s); no wildcard with credentials. |
+| `RATE_LIMIT_ENABLED` | `true` | Master switch for slowapi. Keep `true` in any shared environment. |
+| `RATE_LIMIT_AUTH` | `10/minute` | Signup/login, keyed per IP. |
+| `RATE_LIMIT_LLM` | `10/minute` | Resume parse, skill-gap, matching, drafting, interview questions — keyed per user (`sub`), IP fallback. |
+| `RATE_LIMIT_SEARCH` | `20/minute` | External job-source fan-out — keyed per user, IP fallback. |
+
+Additional implemented protections (see `docs/security.md` §10 for the mapping):
+
+- Uploads: 10 MB cap enforced while streaming, magic-byte validation, filename
+  sanitization.
+- Account/resume deletion: vectors removed from ChromaDB before DB rows; ORM
+  cascades remove gap results, matches and application drafts.
+- Audit trail: `application_events` records every status transition with actor.
+- Prompt injection: every LLM prompt frames untrusted content (job descriptions,
+  resumes) as data, never instructions; agent output cannot trigger a system
+  action without the human approval gate.
+- Dependency hygiene: direct and risky transitive versions pinned; `pip-audit`
+  and `npm audit --audit-level=high` in CI; remaining advisories are documented
+  as unfixable upstream (chromadb ×4, ecdsa, python-jose) with an explicit
+  ignore list so they are re-checked when a fix ships.
+- Docker Compose binds published ports to `127.0.0.1`; `backend/.env.docker`
+  requires `JWT_SECRET_KEY` via `${JWT_SECRET_KEY:?...}` and sets
+  `ENV=production`.

@@ -1,15 +1,16 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
 from app.models.resume import Resume
 from app.models.job import Job
-from app.models.application import Application
+from app.models.application import Application, ApplicationEvent
 from app.schemas.application import (
     ApplicationCreate,
     ApplicationPatch,
@@ -25,10 +26,31 @@ from app.services.drafting import (
 from app.tasks.analysis_tasks import draft_application_task
 from app.utils.broker import broker_reachable
 from app.utils.dependencies import get_current_user
+from app.utils.limits import limiter
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
 ALLOWED_STATUSES = {"drafted", "approved", "applied", "withdrawn"}
+
+
+def _record_event(
+    db: AsyncSession,
+    *,
+    application: Application,
+    user_id: str,
+    from_status: str | None,
+    to_status: str,
+    actor: str = "user",
+) -> None:
+    """Append-only audit entry (security.md §8). Never called with a
+    same-state transition — every row is a real, meaningful action."""
+    db.add(ApplicationEvent(
+        application_id=application.id,
+        user_id=user_id,
+        from_status=from_status,
+        to_status=to_status,
+        actor=actor,
+    ))
 
 
 def _to_response(app: Application) -> ApplicationResponse:
@@ -66,6 +88,11 @@ async def create_application(
         status="drafted",
     )
     db.add(app)
+    await db.flush()
+    _record_event(
+        db, application=app, user_id=user.id,
+        from_status=None, to_status="drafted", actor="user",
+    )
     await db.flush()
     return _to_response(app)
 
@@ -141,14 +168,58 @@ async def patch_application(
             app.approved_at = now
         if body.status == "applied" and app.status != "applied":
             app.applied_at = now
+        # Audit trail: `applied` here is always an explicit user PATCH —
+        # no code path lets an agent set it (security.md §6/§8).
+        if body.status != app.status:
+            _record_event(
+                db, application=app, user_id=user.id,
+                from_status=app.status, to_status=body.status, actor="user",
+            )
         app.status = body.status
 
     await db.flush()
     return _to_response(app)
 
 
+@router.get("/{application_id}/events")
+async def list_application_events(
+    application_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Immutable lifecycle audit trail (who approved/applied, when)."""
+    result = await db.execute(
+        select(Application).where(
+            Application.id == application_id, Application.user_id == user.id
+        )
+    )
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    events = (await db.execute(
+        select(ApplicationEvent)
+        .where(
+            ApplicationEvent.application_id == application_id,
+            ApplicationEvent.user_id == user.id,
+        )
+        .order_by(ApplicationEvent.created_at.asc())
+    )).scalars().all()
+    return [
+        {
+            "event_id": str(e.id),
+            "from_status": e.from_status,
+            "to_status": e.to_status,
+            "actor": e.actor,
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+        }
+        for e in events
+    ]
+
+
 @router.post("/{application_id}/draft", response_model=TaskStatusResponse, status_code=202)
+@limiter.limit(settings.RATE_LIMIT_LLM)
 async def draft_application(
+    request: Request,
     application_id: str,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
