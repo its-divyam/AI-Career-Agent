@@ -1,6 +1,24 @@
+"""Skill normalization + taxonomy engine (resume-intelligence Phase 3).
+
+The full categorized taxonomy lives in ``app.data.skill_taxonomy``; this
+module keeps the historical public surface (``ROLE_SKILL_MAP``,
+``SKILL_ALIASES``, ``CATEGORY_MAP``, ``CANONICALForms``, ``normalize_skill``,
+``get_required_skills``, ``compute_skill_gap``) and adds evidence-based
+text scanning shared by resume parsing, ATS scoring, job matching,
+skill-gap analysis and tailoring.
+"""
+
 import json
+import re
 
 from app.config import settings
+from app.data.skill_taxonomy import (
+    ALIAS_TO_CANONICAL,
+    AMBIGUOUS_ALIASES,
+    CANONICAL_CATEGORY,
+    SKILL_CATEGORIES,
+    SKILLS,
+)
 
 ROLE_SKILL_MAP = {
     "ai engineer": [
@@ -41,87 +59,130 @@ ROLE_SKILL_MAP = {
     ],
 }
 
-SKILL_ALIASES = {
-    "tf": "TensorFlow",
-    "pytorch": "PyTorch",
-    "pt": "PyTorch",
-    "sklearn": "Scikit-learn",
-    "scikit": "Scikit-learn",
-    "np": "NumPy",
-    "pd": "Pandas",
-    "js": "JavaScript",
-    "ts": "TypeScript",
-    "react.js": "React",
-    "reactjs": "React",
-    "next.js": "Next.js",
-    "nextjs": "Next.js",
-    "vue.js": "Vue.js",
-    "vuejs": "Vue.js",
-    "node.js": "Node.js",
-    "nodejs": "Node.js",
-    "gcp": "Google Cloud Platform",
-    "gc": "Google Cloud Platform",
-    "k8s": "Kubernetes",
-    "gha": "GitHub Actions",
-    "nlp": "Natural Language Processing",
-    "cv": "Computer Vision",
-    "llm": "Large Language Models",
-    "rl": "Reinforcement Learning",
+# Derived taxonomy exports (supersets of the original hand-written dicts).
+SKILL_ALIASES: dict[str, str] = {
+    alias: canonical for alias, canonical in ALIAS_TO_CANONICAL.items() if alias != canonical.lower()
 }
-
-CATEGORY_MAP = {
-    "Python": "language", "Java": "language", "JavaScript": "language",
-    "TypeScript": "language", "Go": "language", "R": "language", "Bash": "language", "SQL": "language",
-    "React": "framework", "Next.js": "framework", "Vue.js": "framework", "Node.js": "framework",
-    "Django": "framework", "FastAPI": "framework", "Flask": "framework",
-    "TensorFlow": "library", "PyTorch": "library", "Scikit-learn": "library",
-    "Pandas": "library", "NumPy": "library", "LangChain": "library",
-    "Docker": "tool", "Kubernetes": "tool", "Git": "tool", "AWS": "platform",
-    "Redis": "tool", "PostgreSQL": "tool", "Jenkins": "tool",
-    "Machine Learning": "concept", "Deep Learning": "concept",
-    "Natural Language Processing": "concept", "Computer Vision": "concept",
-    "MLOps": "concept", "RAG": "concept", "System Design": "concept",
-}
-
-
 CANONICALForms: dict[str, str] = {
-    "python": "Python", "java": "Java", "javascript": "JavaScript",
-    "typescript": "TypeScript", "go": "Go", "r": "R", "sql": "SQL", "bash": "Bash",
-    "react": "React", "next.js": "Next.js", "vue.js": "Vue.js", "node.js": "Node.js",
-    "django": "Django", "fastapi": "FastAPI", "flask": "Flask",
-    "tensorflow": "TensorFlow", "pytorch": "PyTorch", "scikit-learn": "Scikit-learn",
-    "pandas": "Pandas", "numpy": "NumPy", "langchain": "LangChain",
-    "docker": "Docker", "kubernetes": "Kubernetes", "git": "Git", "aws": "AWS",
-    "redis": "Redis", "postgresql": "PostgreSQL",
-    "machine learning": "Machine Learning", "deep learning": "Deep Learning",
-    "natural language processing": "Natural Language Processing",
-    "computer vision": "Computer Vision", "mlops": "MLOps", "rag": "RAG",
-    "system design": "System Design", "rest apis": "REST APIs",
-    "graphql": "GraphQL", "ci/cd": "CI/CD", "microservices": "Microservices",
-    "transformers": "Transformers", "vector databases": "Vector Databases",
-    "data pipelines": "Data Pipelines", "model deployment": "Model Deployment",
-    "statistics": "Statistics", "data visualization": "Data Visualization",
-    "a/b testing": "A/B Testing", "feature engineering": "Feature Engineering",
-    "big data": "Big Data", "spark": "Spark", "tableau": "Tableau",
-    "jupyter": "Jupyter", "terraform": "Terraform", "ansible": "Ansible",
-    "prometheus": "Prometheus", "grafana": "Grafana", "linux": "Linux",
-    "networking": "Networking", "security": "Security",
-    "authentication": "Authentication", "caching": "Caching",
-    "monitoring": "Monitoring", "mlflow": "MLflow",
-    "github actions": "GitHub Actions", "jenkins": "Jenkins",
+    alias: canonical for alias, canonical in ALIAS_TO_CANONICAL.items()
 }
+CATEGORY_MAP: dict[str, str] = dict(CANONICAL_CATEGORY)
+
+__all__ = [
+    "ROLE_SKILL_MAP", "SKILL_ALIASES", "CATEGORY_MAP", "CANONICALForms",
+    "SKILLS", "SKILL_CATEGORIES", "AMBIGUOUS_ALIASES", "normalize_skill",
+    "skill_category", "is_known_skill", "get_required_skills",
+    "compute_skill_gap", "find_skills_in_text", "SkillMatch",
+]
 
 
 def normalize_skill(skill_name: str) -> str:
-    lower = skill_name.lower().strip()
-    if lower in SKILL_ALIASES:
-        return SKILL_ALIASES[lower]
-    for alias, canonical in SKILL_ALIASES.items():
-        if lower == alias.lower():
-            return canonical
-    if lower in CANONICALForms:
-        return CANONICALForms[lower]
-    return skill_name.strip()
+    """Normalize a raw skill string to its canonical name (identity when unknown)."""
+    if not skill_name:
+        return ""
+    text = str(skill_name).strip()
+    if not text:
+        return ""
+    lower = text.lower()
+    canonical = ALIAS_TO_CANONICAL.get(lower)
+    if canonical:
+        return canonical
+    cleaned = lower.replace("\u2013", "-").replace("\u2019", "'")
+    cleaned = cleaned.strip(" .,;:()[]")
+    canonical = ALIAS_TO_CANONICAL.get(cleaned)
+    if canonical:
+        return canonical
+    return text
+
+
+def skill_category(canonical_name: str) -> str:
+    entry = SKILLS.get(canonical_name)
+    return entry.category if entry else "general"
+
+
+def is_known_skill(name: str) -> bool:
+    return bool(name) and (name in SKILLS or normalize_skill(name).lower() in ALIAS_TO_CANONICAL)
+
+
+# ---------------------------------------------------------------------------
+# Evidence-based skill scanning
+# ---------------------------------------------------------------------------
+
+
+class SkillMatch:
+    """One skill occurrence found in text, with position + evidence kind."""
+
+    __slots__ = ("canonical", "matched_text", "start", "end", "ambiguous")
+
+    def __init__(self, canonical: str, matched_text: str, start: int, end: int, ambiguous: bool):
+        self.canonical = canonical
+        self.matched_text = matched_text
+        self.start = start
+        self.end = end
+        self.ambiguous = ambiguous
+
+    def __repr__(self) -> str:  # pragma: no cover — debugging aid
+        return f"SkillMatch({self.canonical!r}, {self.matched_text!r}, {self.start}, {self.ambiguous})"
+
+
+def _build_scan_pattern() -> re.Pattern:
+    """Compile one alternation regex over all aliases, longest-first.
+
+    Boundaries: reject matches glued to other identifier characters so
+    ``js`` never fires inside ``json`` and ``c++`` stays intact.
+    """
+    parts = sorted(ALIAS_TO_CANONICAL.keys(), key=len, reverse=True)
+    escaped = [re.escape(p) for p in parts]
+    # Aliases are stored lowercase; scan with IGNORECASE.
+    return re.compile(r"(?<![a-z0-9+#])(" + "|".join(escaped) + r")(?![a-z0-9+#])", re.IGNORECASE)
+
+
+_SCAN_RE = _build_scan_pattern()
+
+
+def find_skills_in_text(
+    text: str,
+    *,
+    include_ambiguous: bool = False,
+    known_only: bool = True,
+) -> list[SkillMatch]:
+    """Find taxonomy skills in free text.
+
+    Returns non-overlapping matches, longest alias wins. Ambiguous aliases
+    (``cv``, ``gc``, ``go``, ``r``, ``c`` ...) are skipped unless
+    ``include_ambiguous`` — in skills-section context the caller may pass
+    True, but in prose they produce false positives.
+    """
+    if not text:
+        return []
+    matches: list[SkillMatch] = []
+    seen_spans: list[tuple[int, int]] = []
+    for m in _SCAN_RE.finditer(text):
+        token = m.group(0).lower()
+        canonical = ALIAS_TO_CANONICAL.get(token)
+        if not canonical:
+            continue
+        ambiguous = token in AMBIGUOUS_ALIASES
+        if ambiguous and not include_ambiguous:
+            continue
+        span = (m.start(), m.end())
+        if any(not (span[1] <= s or span[0] >= e) for s, e in seen_spans):
+            continue
+        seen_spans.append(span)
+        matches.append(SkillMatch(canonical, m.group(0), m.start(), m.end(), ambiguous))
+    if known_only:
+        return matches
+    return matches
+
+
+def canonical_skill_list(names: list[str]) -> list[str]:
+    """Normalize + de-duplicate a list of skill names (order preserving)."""
+    out: list[str] = []
+    for n in names or []:
+        norm = normalize_skill(n)
+        if norm and norm not in out:
+            out.append(norm)
+    return out
 
 
 def get_required_skills(role: str) -> list[str]:

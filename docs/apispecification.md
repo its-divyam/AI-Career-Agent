@@ -53,6 +53,70 @@ Deletes one resume, its skill-gap results and any application drafts built from
 it, and removes its vector embeddings from ChromaDB.  
 Response: `204 No Content` · `404` not found or not yours.
 
+### Resume intelligence endpoints
+
+All enforce per-user ownership (`404` when the resume is missing or belongs
+to another user). Heavy endpoints reuse the task contract: `202
+{"task_id", "status": "PENDING"}` with inline `{"task_id", "status":
+"SUCCESS", "result"}` when Redis is down.
+
+#### POST /resumes/{resume_id}/reparse
+Body: `{ "use_llm": bool }` (default true). Re-runs extraction + parsing from
+the stored original file, creating a new resume version with a revision
+snapshot. `409` when the original file was uploaded before persistence and is
+no longer available.
+
+#### GET /resumes/{resume_id}/extraction
+Latest extraction record: `{ "resume_id", "extraction_id", "status",
+"file_type", "extraction_method", "page_count", "quality", "parser_provider",
+"warnings", "layout", "extracted_text", "created_at", "error" }`.
+
+#### PATCH /resumes/{resume_id}/extraction
+Body: `{ "contact": { "name"?, "email"?, "phone"?, "location"? },
+"summary"?, "skills"?: string[] }` — user corrections; corrected fields
+become verified (confidence 1.0) and a `resume_revisions` row records the
+before/after. Response: `{ "resume_id", "updated", "version"?, "changes" }`.
+
+#### GET /resumes/{resume_id}/revisions
+Audit trail: `[{ "id", "resume_version", "reason", "changes", "created_at" }]`.
+
+#### GET /resumes/{resume_id}/quality
+Latest persisted Resume Quality Analysis: `{ "analysis_id", "total",
+"breakdown" (weighted categories with details/warnings), "issues",
+"recommendations", "algorithm", "resume_version", "created_at" }`.
+
+#### POST /resumes/{resume_id}/quality
+Runs the deterministic quality engine, persists the analysis and
+recommendations. Task contract (202/inline).
+
+#### POST /resumes/{resume_id}/ats/analyze
+Body: `{ "job_id"?, "job_title"?, "job_description"?, "use_llm"?,
+"use_semantic"?, "reuse_latest"? }` — requires `job_id` or
+`job_description`. Job-specific ATS compatibility: `{ "analysis_id", "total",
+"breakdown", "requirement_matches" (per-requirement status + evidence quote +
+section), "missing_required", "missing_preferred", "warnings", "algorithm",
+"resume_version", "created_at" }`. Identical resume + JD + config reuse the
+existing analysis (deterministic scoring).
+
+#### GET /resumes/{resume_id}/ats/history
+`[{ "analysis_id", "job_id", "job_title", "total", "algorithm",
+"resume_version", "created_at" }]` (latest first, max 50).
+
+#### GET /resumes/{resume_id}/ats/{analysis_id}
+One analysis with full breakdown + requirement matches. `404` when missing
+or not yours.
+
+#### GET /resumes/{resume_id}/recommendations
+Prioritized recommendations: `{ "resume_id", "recommendations": [{ "issue",
+"importance": "critical|high|medium|low", "explanation", "evidence",
+"suggested_correction", "expected_benefit", "section" }] }`.
+
+#### POST /jobs/{job_id}/requirements/analyze
+Parses the job description into structured requirements (mandatory vs
+preferred skills, experience years, education, certifications,
+responsibilities), caches the result on the job row
+(`structured_requirements`) and returns it.
+
 ## 3. Skill gap
 
 ### POST /skill-gap

@@ -24,8 +24,13 @@ docker-compose.override.yml
 *.db
 data/chroma/
 backend/data/
+data/
 backend/fire_tasks_tmp.py
 
 # OS
 .DS_Store
 Thumbs.db
+
+# Build artifacts
+frontend/tsconfig.tsbuildinfo
+backend/.pytest_cache/

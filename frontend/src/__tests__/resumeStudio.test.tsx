@@ -39,6 +39,20 @@ vi.mock("@/lib/api", () => ({
       updateVariant: vi.fn(),
       downloadDocument: vi.fn(),
     },
+    jobs: { list: vi.fn() },
+    tasks: { status: vi.fn() },
+    resumeIntel: {
+      extraction: vi.fn(),
+      getQuality: vi.fn(),
+      runQuality: vi.fn(),
+      atsHistory: vi.fn(),
+      getAts: vi.fn(),
+      runAts: vi.fn(),
+      recommendations: vi.fn(),
+      patchExtraction: vi.fn(),
+      reparse: vi.fn(),
+      revisions: vi.fn(),
+    },
   },
 }));
 
@@ -145,6 +159,30 @@ beforeEach(() => {
     approval_status: "approved",
   });
   vi.mocked(api.applications.downloadDocument).mockResolvedValue(new Blob());
+  vi.mocked(api.jobs.list).mockResolvedValue([]);
+  vi.mocked(api.tasks.status).mockResolvedValue({ task_id: "t1", status: "PENDING" });
+  vi.mocked(api.resumeIntel.extraction).mockResolvedValue({
+    resume_id: "r1",
+    extraction_id: "e1",
+    status: "completed",
+    file_type: "pdf",
+    extraction_method: "pymupdf",
+    page_count: 1,
+    quality: 0.95,
+    parser_provider: "local",
+    warnings: [],
+    layout: {},
+    extracted_text: "PROFESSIONAL SUMMARY",
+    created_at: null,
+    error: null,
+  });
+  vi.mocked(api.resumeIntel.getQuality).mockRejectedValue(new Error("none"));
+  vi.mocked(api.resumeIntel.atsHistory).mockResolvedValue([]);
+  vi.mocked(api.resumeIntel.getAts).mockRejectedValue(new Error("none"));
+  vi.mocked(api.resumeIntel.recommendations).mockResolvedValue({
+    resume_id: "r1",
+    recommendations: [],
+  });
 });
 
 describe("ResumeStudioPage", () => {
@@ -154,8 +192,9 @@ describe("ResumeStudioPage", () => {
     expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText("2 years")).toBeInTheDocument();
     expect(await screen.findByText(/Tailored summary/)).toBeInTheDocument();
-    expect(screen.getByText(/ATS score:/)).toBeInTheDocument();
-    expect(screen.getAllByText("82/100").length).toBeGreaterThanOrEqual(1);
+    // Scores overview distinguishes the two score types.
+    expect(screen.getByText("Resume quality score")).toBeInTheDocument();
+    expect(screen.getByText("Job ATS score")).toBeInTheDocument();
   });
 
   it("downloads package documents and approves a variant", async () => {

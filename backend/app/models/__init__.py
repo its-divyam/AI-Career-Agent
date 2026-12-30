@@ -1,5 +1,12 @@
 from app.models.user import User
 from app.models.resume import Resume
+from app.models.resume_intel import (
+    ATSAnalysis,
+    ResumeExtraction,
+    ResumeQualityAnalysis,
+    ResumeRecommendation,
+    ResumeRevision,
+)
 from app.models.skill import Skill, UserSkill, SkillGapResult
 from app.models.job import (
     DailyReport,
@@ -23,6 +30,11 @@ from app.models.report import ProgressReport
 __all__ = [
     "User",
     "Resume",
+    "ResumeExtraction",
+    "ResumeQualityAnalysis",
+    "ATSAnalysis",
+    "ResumeRecommendation",
+    "ResumeRevision",
     "Skill",
     "UserSkill",
     "SkillGapResult",

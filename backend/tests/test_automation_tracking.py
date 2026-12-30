@@ -841,7 +841,8 @@ async def test_weekly_report_extended_metrics_and_analytics(api):
     assert by_domain["Data"]["matches"] == 1
 
     gaps = metrics["common_skill_gaps"]
-    assert [g["skill"] for g in gaps] == ["Java", "Spring"]
+    # "Spring" now normalizes to canonical "Spring Boot" (taxonomy v1)
+    assert [g["skill"] for g in gaps] == ["Java", "Spring Boot"]
     assert all(g["count"] == 1 and g["from_matches"] == 1 and g["from_analyses"] == 0 for g in gaps)
     assert metrics["skill_gap_total_events"] == 2
 
@@ -954,7 +955,7 @@ async def test_weekly_report_extended_metrics_and_analytics(api):
     assert adomains["AI/ML"]["avg_match_score"] is not None
 
     agaps = data["skill_gap_frequency"]
-    assert [g["skill"] for g in agaps] == ["Java", "Spring"]
+    assert [g["skill"] for g in agaps] == ["Java", "Spring Boot"]
     assert all(g["count"] == 1 and g["from_matches"] == 1 and g["from_analyses"] == 0 for g in agaps)
 
     aiop = data["interview_offer_progress"]
