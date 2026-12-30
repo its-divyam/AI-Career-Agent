@@ -122,6 +122,18 @@ export default function ResumeStudioPage() {
       setQualityLoading(true);
       setAtsLoading(true);
       setRecsLoading(true);
+      // The intelligence API ships with this build; if the module graph is
+      // somehow stale (hot-reload desync), degrade instead of crashing.
+      if (!api.resumeIntel) {
+        setExtraction(null);
+        setQuality(null);
+        setAts(null);
+        setRecommendations([]);
+        setQualityLoading(false);
+        setAtsLoading(false);
+        setRecsLoading(false);
+        return;
+      }
       try {
         const extractionData = await api.resumeIntel
           .extraction(id)
@@ -205,6 +217,10 @@ export default function ResumeStudioPage() {
 
   async function runQuality() {
     if (!resumeId) return;
+    if (!api.resumeIntel) {
+      notifyError("Resume intelligence is unavailable in this build — refresh the page.");
+      return;
+    }
     setQualityRunning(true);
     try {
       await task.start(() => api.resumeIntel.runQuality(resumeId));
@@ -217,6 +233,10 @@ export default function ResumeStudioPage() {
 
   async function runAts(jobId: string, title?: string, description?: string) {
     if (!resumeId) return;
+    if (!api.resumeIntel) {
+      notifyError("Resume intelligence is unavailable in this build — refresh the page.");
+      return;
+    }
     setAtsRunning(true);
     try {
       await task.start(() =>
@@ -261,6 +281,10 @@ export default function ResumeStudioPage() {
 
   async function savePatch(patch: ExtractionPatchBody) {
     if (!resumeId) return;
+    if (!api.resumeIntel) {
+      notifyError("Resume intelligence is unavailable in this build — refresh the page.");
+      return;
+    }
     setSavingPatch(true);
     try {
       const result = await api.resumeIntel.patchExtraction(resumeId, patch);
@@ -296,6 +320,10 @@ export default function ResumeStudioPage() {
 
   async function reparse() {
     if (!resumeId) return;
+    if (!api.resumeIntel) {
+      notifyError("Resume intelligence is unavailable in this build — refresh the page.");
+      return;
+    }
     setReparsing(true);
     try {
       await task.start(() => api.resumeIntel.reparse(resumeId, false));
