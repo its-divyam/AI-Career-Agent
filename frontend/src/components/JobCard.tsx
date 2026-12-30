@@ -5,12 +5,13 @@ import type { JobCard as JobCardData } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
+import { ProgressRing } from "@/components/ui/ProgressRing";
 import {
   classificationTone,
   eligibilityTone,
   formatDay,
   formatSalary,
-  scoreColor,
 } from "@/lib/format";
 
 export interface JobCardActions {
@@ -31,44 +32,67 @@ export function JobCardView({
 }) {
   const salary = formatSalary(job.salary_min, job.salary_max, job.salary_currency);
   const score = job.suitability_score ?? job.match_score;
+  const hasActions = Boolean(
+    actions.onSave || actions.onUnsave || actions.onExclude || actions.onRestore || actions.onApply
+  );
+
   return (
-    <Card className="animate-fade-in">
-      <div className="space-y-3 px-5 py-4 sm:px-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <Card className="animate-fade-in transition-shadow hover:shadow-[0_6px_20px_rgba(16,24,40,0.08)]">
+      <div className="space-y-3.5 px-5 py-4 sm:px-6">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <Link
-              href={`/jobs/${job.job_id}`}
-              className="text-sm font-semibold text-gray-900 hover:text-indigo-600"
-            >
-              {job.title}
-            </Link>
-            <p className="mt-0.5 text-xs text-gray-500">
-              {job.company ?? "—"}
-              {job.location ? ` · ${job.location}` : ""}
-              {job.work_mode ? ` · ${job.work_mode}` : ""}
-              {salary ? ` · ${salary}` : ""}
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/jobs/${job.job_id}`}
+                className="text-[15px] font-semibold text-ink-900 hover:text-brand-600"
+              >
+                {job.title}
+              </Link>
+              {job.classification && (
+                <Badge tone={classificationTone(job.classification)} dot>
+                  {job.classification}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+              <span className="inline-flex items-center gap-1">
+                <Icon name="building" size={12} className="text-ink-400" />
+                {job.company ?? "—"}
+              </span>
+              {job.location && (
+                <span className="inline-flex items-center gap-1">
+                  <Icon name="mapPin" size={12} className="text-ink-400" />
+                  {job.location}
+                  {job.work_mode ? ` · ${job.work_mode}` : ""}
+                </span>
+              )}
+              {salary && (
+                <span className="inline-flex items-center gap-1 font-medium text-ink-600">
+                  <Icon name="wallet" size={12} className="text-ink-400" />
+                  {salary}
+                </span>
+              )}
+              {job.posted_at && (
+                <span className="inline-flex items-center gap-1">
+                  <Icon name="clock" size={12} className="text-ink-400" />
+                  posted {formatDay(job.posted_at)}
+                </span>
+              )}
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            {score != null && (
-              <span className={`text-lg font-bold ${scoreColor(score)}`}>
-                {Math.round(score)}%
-              </span>
-            )}
+          <div className="flex flex-col items-center gap-1">
+            <ProgressRing score={score} size={52} label={`Suitability for ${job.title}`} />
             {job.priority_score != null && (
-              <span className="text-xs text-gray-500">
+              <span className="tnum text-[10px] font-medium text-ink-400">
                 priority {Math.round(job.priority_score)}
               </span>
             )}
           </div>
         </div>
 
+        {/* Status chips */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {job.classification && (
-            <Badge tone={classificationTone(job.classification)}>
-              {job.classification}
-            </Badge>
-          )}
           {job.eligibility_status && (
             <Badge tone={eligibilityTone(job.eligibility_status)}>
               {job.eligibility_status.replace(/_/g, " ")}
@@ -80,26 +104,25 @@ export function JobCardView({
           )}
           {job.is_saved && <Badge tone="success">saved</Badge>}
           {job.is_excluded && <Badge tone="neutral">excluded</Badge>}
-          {job.posted_at && (
-            <span className="text-xs text-gray-400">
-              posted {formatDay(job.posted_at)}
-            </span>
-          )}
           {job.expires_at && (
-            <span className="text-xs text-amber-600">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600">
+              <Icon name="clock" size={11} />
               deadline {formatDay(job.expires_at)}
             </span>
           )}
         </div>
 
         {job.explanation && (
-          <p className="text-sm text-gray-600">{job.explanation}</p>
+          <p className="text-sm leading-relaxed text-ink-600">{job.explanation}</p>
         )}
 
         {job.match_reasons.length > 0 && (
-          <ul className="list-inside list-disc space-y-0.5 text-xs text-gray-600">
+          <ul className="space-y-1 text-xs text-ink-500">
             {job.match_reasons.slice(0, 3).map((reason, i) => (
-              <li key={i}>{reason}</li>
+              <li key={i} className="flex items-start gap-1.5">
+                <Icon name="check" size={12} className="mt-0.5 shrink-0 text-emerald-500" />
+                {reason}
+              </li>
             ))}
           </ul>
         )}
@@ -119,18 +142,11 @@ export function JobCardView({
           </div>
         )}
 
-        {(actions.onSave ||
-          actions.onUnsave ||
-          actions.onExclude ||
-          actions.onRestore ||
-          actions.onApply) && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+        {/* Actions */}
+        {hasActions && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3">
             {actions.onApply && !job.application_status && (
-              <Button
-                size="sm"
-                onClick={() => actions.onApply?.(job)}
-                disabled={actions.busy}
-              >
+              <Button size="sm" onClick={() => actions.onApply?.(job)} disabled={actions.busy}>
                 Create application
               </Button>
             )}
@@ -182,9 +198,10 @@ export function JobCardView({
                 href={job.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ml-auto text-xs font-medium text-indigo-600 hover:underline"
+                className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"
               >
-                Open original posting ↗
+                Open original posting
+                <Icon name="external" size={12} />
               </a>
             )}
           </div>

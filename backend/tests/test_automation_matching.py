@@ -602,7 +602,8 @@ async def test_matches_run_persists_advanced_fields_and_legacy_shape(api):
     assert ineligible["eligibility_status"] == "ineligible"
     assert ineligible["classification"] == "Ineligible"
     assert ineligible["suitability_score"] <= settings.MATCH_INELIGIBLE_CAP
-    assert set(ineligible["skill_gap"]) == {"Java", "Spring"}
+    # "Spring" now normalizes to canonical "Spring Boot" (taxonomy v1)
+    assert set(ineligible["skill_gap"]) == {"Java", "Spring Boot"}
 
     # Persisted JobMatch + JobEligibility rows exist; re-running refreshes.
     async with Session() as s:

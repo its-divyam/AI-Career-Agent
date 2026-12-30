@@ -8,13 +8,17 @@ import type { DiscoveryRunSummary } from "@/lib/api";
 import { isLoggedIn } from "@/lib/auth";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardHeader } from "@/components/ui/Card";
+import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SelectField, TextField } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { ProgressRing } from "@/components/ui/ProgressRing";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { JobImportPanel } from "@/components/JobImportPanel";
 import { formatDate } from "@/lib/format";
+import clsx from "clsx";
 
 interface Job {
   job_id: string;
@@ -62,12 +66,6 @@ function extSalary(j: ExternalJob): string | null {
   return `${j.salary_min != null ? "From " + fmt(j.salary_min) : "Up to " + fmt(j.salary_max!)}${j.salary_currency ? ` ${j.salary_currency}` : ""}`;
 }
 
-function scoreColor(score: number) {
-  if (score >= 70) return "text-emerald-600";
-  if (score >= 40) return "text-amber-600";
-  return "text-rose-600";
-}
-
 export default function JobsPage() {
   const router = useRouter();
   const toast = useToast();
@@ -90,20 +88,11 @@ export default function JobsPage() {
 
   async function load() {
     try {
-      const discoveryApi = (
-        api as unknown as {
-          discovery?: {
-            latest?: () => Promise<DiscoveryRunSummary>;
-          };
-        }
-      ).discovery;
       const [jobsData, resumesData, matchesData, latest] = await Promise.all([
         api.jobs.list(),
         api.resume.list(),
         api.matches.list().catch(() => []),
-        discoveryApi?.latest
-          ? discoveryApi.latest().catch(() => null)
-          : Promise.resolve(null),
+        api.discovery.latest().catch(() => null),
       ]);
       setJobs(jobsData);
       setResumes(resumesData);
@@ -247,39 +236,45 @@ export default function JobsPage() {
   }
 
   return (
-    <div className="animate-fade-in space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Jobs</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Match your resume against your catalog or search live job boards.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/jobs/recommended"
-            className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
-          >
-            Recommended Jobs
-          </Link>
-          <Link
-            href="/jobs/saved"
-            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            Saved Jobs
-          </Link>
-          <Link
-            href="/preferences"
-            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            Job Preferences
-          </Link>
-        </div>
-      </div>
+    <div className="animate-fade-in space-y-6">
+      <PageHeader
+        title="Job discovery"
+        description="Match your resume against your catalog or search live job boards."
+        actions={
+          <>
+            <Link
+              href="/jobs/recommended"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-100"
+            >
+              <Icon name="target" size={14} />
+              Recommended
+            </Link>
+            <Link
+              href="/jobs/saved"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-ink-300 bg-white px-3.5 py-2 text-sm font-medium text-ink-700 shadow-sm transition-colors hover:bg-ink-50"
+            >
+              <Icon name="bookmark" size={14} />
+              Saved
+            </Link>
+          </>
+        }
+      />
 
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
+          {error}
+        </div>
+      )}
+
+      {/* Discovery */}
       <Card>
         <CardHeader
           title="Daily job discovery"
+          description="Fetches from your enabled free sources, deduplicates, checks eligibility and ranks matches. Runs automatically every day."
           action={
             <Button
               size="sm"
@@ -287,20 +282,17 @@ export default function JobsPage() {
               loading={discovering}
               disabled={discovering}
             >
+              <Icon name="play" size={13} />
               {discovering ? "Running discovery…" : "Run discovery now"}
             </Button>
           }
         />
-        <div className="space-y-3 px-5 py-4 sm:px-6">
-          <p className="text-xs text-gray-500">
-            Discovery fetches from your enabled free sources (Remotive, Arbeitnow,
-            RemoteOK, and Adzuna when configured), deduplicates jobs, evaluates
-            eligibility and ranks matches. It runs automatically every day.
-          </p>
+        <CardBody>
           {latestRun ? (
-            <div className="space-y-2 text-sm">
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
+                  dot
                   tone={
                     latestRun.status === "completed"
                       ? "success"
@@ -311,12 +303,11 @@ export default function JobsPage() {
                 >
                   {latestRun.status}
                 </Badge>
-                <span className="text-xs text-gray-500">
-                  {latestRun.trigger} run ·{" "}
-                  {formatDate(latestRun.finished_at ?? latestRun.started_at)}
+                <span className="text-xs text-ink-500">
+                  {latestRun.trigger} run · {formatDate(latestRun.finished_at ?? latestRun.started_at)}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {(
                   [
                     ["Fetched", Number(latestRun.stats?.jobs_fetched ?? 0)],
@@ -325,44 +316,48 @@ export default function JobsPage() {
                     ["Matches", Number(latestRun.stats?.matches_created ?? 0)],
                   ] as [string, number][]
                 ).map(([label, value]) => (
-                  <div key={String(label)} className="rounded-lg bg-gray-50 p-2 text-center">
-                    <p className="text-base font-semibold">{String(value)}</p>
-                    <p className="text-gray-500">{label}</p>
+                  <div key={label} className="rounded-xl bg-ink-50 p-3 text-center ring-1 ring-inset ring-ink-100">
+                    <p className="tnum text-lg font-semibold text-ink-900">{value}</p>
+                    <p className="text-[11px] font-medium text-ink-500">{label}</p>
                   </div>
                 ))}
               </div>
               {latestRun.error && (
-                <p className="text-xs text-rose-600">{latestRun.error}</p>
+                <p className="flex items-center gap-1.5 text-xs text-rose-600">
+                  <Icon name="alert" size={12} />
+                  {latestRun.error}
+                </p>
               )}
             </div>
           ) : (
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-ink-500">
               No discovery runs yet. Run discovery now or wait for the daily
               schedule (default 07:00 Asia/Kolkata).
             </p>
           )}
-        </div>
+        </CardBody>
       </Card>
 
+      {/* Matching */}
       {resumes.length === 0 ? (
         <Card>
           <EmptyState
-            icon="📄"
+            icon="fileText"
             title="Upload a resume to start matching"
             description="Matching uses your parsed skills, so a resume is required first."
             action={
               <Link
                 href="/upload"
-                className="text-sm font-medium text-indigo-600 hover:underline"
+                className="text-sm font-medium text-brand-600 hover:underline"
               >
-                Upload Resume →
+                Upload resume →
               </Link>
             }
           />
         </Card>
       ) : (
-        <Card className="p-5 sm:p-6">
-          <div className="flex flex-col gap-4 md:flex-row md:items-end">
+        <Card>
+          <CardBody className="flex flex-col gap-4 md:flex-row md:items-end">
             <div className="flex-1">
               <SelectField
                 label="Match using resume"
@@ -377,58 +372,57 @@ export default function JobsPage() {
               </SelectField>
             </div>
             <Button onClick={runMatching} disabled={!resumeId} loading={matching}>
-              {matching ? "Matching..." : "Run Matching"}
+              <Icon name="zap" size={14} />
+              {matching ? "Matching…" : "Run matching"}
             </Button>
-          </div>
+          </CardBody>
         </Card>
       )}
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
-
+      {/* Matches */}
       {matches && (
         <Card>
-          <CardHeader title="Your Matches" />
+          <CardHeader title="Your matches" description="Ranked against the selected resume" />
           {matches.length === 0 ? (
             <EmptyState
-              icon="🔍"
+              icon="search"
               title="No matches yet"
               description="Run matching above to rank your catalog against this resume."
             />
           ) : (
-            <ul className="divide-y">
+            <ul className="divide-y divide-ink-100">
               {matches.map((m) => (
-                <li key={m.job_id} className="px-5 py-4 transition-colors hover:bg-gray-50 sm:px-6">
-                  <div className="mb-1 flex items-center justify-between gap-3">
+                <li key={m.job_id} className="flex items-start gap-4 px-5 py-4 transition-colors hover:bg-ink-50/60 sm:px-6">
+                  <ProgressRing score={m.match_score} size={44} label={`Match score for ${m.title}`} />
+                  <div className="min-w-0 flex-1">
                     <Link
                       href={`/jobs/${m.job_id}`}
-                      className="font-medium hover:text-indigo-600"
+                      className="text-sm font-semibold text-ink-900 hover:text-brand-600"
                     >
                       {m.title}
                     </Link>
-                    <span className={`font-bold ${scoreColor(m.match_score)}`}>
-                      {m.match_score}%
-                    </span>
+                    <p className="text-xs text-ink-500">{m.company}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {m.skill_gap.slice(0, 4).map((s, i) => (
+                        <Badge key={i} tone="danger">
+                          {s}
+                        </Badge>
+                      ))}
+                      {m.match_reasons[0] && (
+                        <span className="hidden truncate text-xs text-ink-400 sm:inline">
+                          {m.match_reasons[0]}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <p className="mb-2 text-xs text-gray-500">{m.company}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {m.skill_gap.slice(0, 4).map((s, i) => (
-                      <Badge key={i} tone="danger">
-                        {s}
-                      </Badge>
-                    ))}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => apply(m.job_id)}
-                      className="ml-auto text-indigo-600 hover:bg-indigo-50"
-                    >
-                      Apply →
-                    </Button>
-                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => apply(m.job_id)}
+                    className="shrink-0"
+                  >
+                    Apply
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -436,15 +430,13 @@ export default function JobsPage() {
         </Card>
       )}
 
-      <Card className="p-5 sm:p-6">
-        <div className="space-y-4">
-          <div>
-            <h2 className="font-semibold">Find jobs online</h2>
-            <p className="mt-1 text-xs text-gray-500">
-              Search Remotive, Arbeitnow and RemoteOK — free live sources. Import
-              results into your catalog to match and apply.
-            </p>
-          </div>
+      {/* External search */}
+      <Card>
+        <CardHeader
+          title="Find jobs online"
+          description="Search Remotive, Arbeitnow and RemoteOK — free live sources. Import results into your catalog to match and apply."
+        />
+        <CardBody className="space-y-4">
           <div className="grid gap-3 md:grid-cols-4">
             <TextField
               label="Keywords"
@@ -471,7 +463,8 @@ export default function JobsPage() {
             </SelectField>
             <div className="flex items-end">
               <Button onClick={searchExternal} loading={extSearching} className="w-full">
-                {extSearching ? "Searching..." : "Search"}
+                <Icon name="search" size={14} />
+                {extSearching ? "Searching…" : "Search"}
               </Button>
             </div>
           </div>
@@ -484,32 +477,27 @@ export default function JobsPage() {
             </p>
           )}
           {extResults && extResults.length === 0 && (
-            <p className="text-sm text-gray-500">
-              No external results. Try different keywords.
-            </p>
+            <p className="text-sm text-ink-500">No external results. Try different keywords.</p>
           )}
           {extResults && extResults.length > 0 && (
-            <ul className="divide-y border-t">
+            <ul className="divide-y divide-ink-100 border-t border-ink-100">
               {extResults.map((j) => {
                 const key = `${j.source}:${j.external_id}`;
                 return (
-                  <li
-                    key={key}
-                    className="flex items-start justify-between gap-4 py-3"
-                  >
+                  <li key={key} className="flex items-start justify-between gap-4 py-3.5">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{j.title}</p>
-                      <p className="text-xs text-gray-500">
-                        {j.company ?? "—"} · {j.location ?? "Remote"} ·{" "}
+                      <p className="truncate text-sm font-medium text-ink-900">{j.title}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-500">
+                        <span>{j.company ?? "—"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{j.location ?? "Remote"}</span>
                         {extSalary(j) && (
-                          <span className="text-emerald-700">{extSalary(j)} · </span>
+                          <span className="font-medium text-emerald-700">{extSalary(j)}</span>
                         )}
-                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase">
-                          {j.source}
-                        </span>
+                        <Badge tone="neutral">{j.source}</Badge>
                       </p>
                       {j.description && (
-                        <p className="mt-1 line-clamp-2 truncate text-xs text-gray-400">
+                        <p className="mt-1 line-clamp-2 text-xs text-ink-400">
                           {j.description.slice(0, 160)}
                         </p>
                       )}
@@ -519,40 +507,41 @@ export default function JobsPage() {
                       variant="secondary"
                       onClick={() => importExternal(j)}
                       loading={importing === key}
-                      className="shrink-0 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                      className="shrink-0"
                     >
-                      {importing === key ? "Importing..." : "Import"}
+                      {importing === key ? "Importing…" : "Import"}
                     </Button>
                   </li>
                 );
               })}
             </ul>
           )}
-        </div>
+        </CardBody>
       </Card>
 
       <JobImportPanel onImported={() => void load()} />
 
+      {/* Catalog */}
       <Card>
-        <CardHeader title={`All Jobs (${jobs.length})`} />
+        <CardHeader title={`All jobs (${jobs.length})`} description="Everything currently in your catalog" />
         {jobs.length === 0 ? (
           <EmptyState
-            icon="💼"
+            icon="briefcase"
             title="No jobs ingested yet"
             description="Search the live sources above and import a posting to get started."
           />
         ) : (
           <>
-            <ul className="divide-y md:hidden">
+            <ul className="divide-y divide-ink-100 md:hidden">
               {jobs.map((j) => (
                 <li key={j.job_id} className="px-5 py-3">
                   <Link
                     href={`/jobs/${j.job_id}`}
-                    className="text-sm font-medium text-indigo-600 hover:underline"
+                    className="text-sm font-medium text-brand-600 hover:underline"
                   >
                     {j.title}
                   </Link>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-ink-500">
                     {j.company ?? "—"} · {j.location ?? "—"}
                   </p>
                 </li>
@@ -560,34 +549,32 @@ export default function JobsPage() {
             </ul>
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full">
-                <thead className="border-b bg-gray-50">
-                  <tr>
+                <thead>
+                  <tr className="border-b border-ink-100 bg-ink-50/60">
                     {["Title", "Company", "Location"].map((h) => (
                       <th
                         key={h}
                         scope="col"
-                        className="px-6 py-3 text-left text-sm font-medium text-gray-500"
+                        className="px-6 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-500"
                       >
                         {h}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-ink-100">
                   {jobs.map((j) => (
-                    <tr key={j.job_id} className="transition-colors hover:bg-gray-50">
+                    <tr key={j.job_id} className="transition-colors hover:bg-ink-50/60">
                       <td className="px-6 py-3 text-sm">
                         <Link
                           href={`/jobs/${j.job_id}`}
-                          className="text-indigo-600 hover:underline"
+                          className="font-medium text-brand-600 hover:underline"
                         >
                           {j.title}
                         </Link>
                       </td>
-                      <td className="px-6 py-3 text-sm">{j.company ?? "—"}</td>
-                      <td className="px-6 py-3 text-sm text-gray-500">
-                        {j.location ?? "—"}
-                      </td>
+                      <td className="px-6 py-3 text-sm text-ink-700">{j.company ?? "—"}</td>
+                      <td className={clsx("px-6 py-3 text-sm text-ink-500")}>{j.location ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>

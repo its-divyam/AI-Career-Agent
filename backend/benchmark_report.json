@@ -1,0 +1,85 @@
+{
+  "dataset_size": 60,
+  "formats": {
+    "pdf2col": 15,
+    "pdf": 15,
+    "docx": 18,
+    "txt": 12
+  },
+  "ocr_runs": 0,
+  "fields": {
+    "name": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "predicted": 60,
+      "gold": 60
+    },
+    "email": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "predicted": 60,
+      "gold": 60
+    },
+    "phone": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "predicted": 60,
+      "gold": 60
+    },
+    "skills": {
+      "precision": 0.86,
+      "recall": 0.996,
+      "f1": 0.923,
+      "predicted": 1129,
+      "gold": 975
+    },
+    "experience": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "predicted": 80,
+      "gold": 80
+    },
+    "education": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "predicted": 60,
+      "gold": 60
+    },
+    "projects": {
+      "precision": 0.938,
+      "recall": 1.0,
+      "f1": 0.968,
+      "predicted": 128,
+      "gold": 120
+    },
+    "dates": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "predicted": 80,
+      "gold": 80
+    }
+  },
+  "ats": {
+    "mean": 53.15,
+    "stdev": 11.38,
+    "min": 30.1,
+    "max": 81.0,
+    "determinism_identical_runs": "60/60"
+  },
+  "quality": {
+    "mean": 95.18,
+    "stdev": 2.39,
+    "min": 86.3,
+    "max": 97.9
+  },
+  "timings": {
+    "extraction_ms_mean": 16.9,
+    "parse_ms_mean": 4.9
+  }
+}

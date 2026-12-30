@@ -9,8 +9,11 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody } from "@/components/ui/Card";
 import { SelectField } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
+import { ProgressRing } from "@/components/ui/ProgressRing";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { formatSalary } from "@/lib/format";
 
 interface Job {
   job_id: string;
@@ -23,24 +26,6 @@ interface Job {
   salary_currency: string | null;
   raw_description: string | null;
   structured_requirements: { skills?: string[] } | null;
-}
-
-function formatSalary(job: Job | null): string | null {
-  if (!job) return null;
-  const { salary_min: min, salary_max: max, salary_currency: currency } = job;
-  if (min == null && max == null) return null;
-  const symbol = currency === "USD" ? "$" : "";
-  const suffix = currency && currency !== "USD" ? ` ${currency}` : "";
-  const fmt = (n: number) =>
-    symbol + Math.round(n).toLocaleString("en-US") + suffix;
-  if (min != null && max != null) return `${fmt(min)} – ${fmt(max)}`;
-  return (min != null ? `From ${fmt(min)}` : `Up to ${fmt(max!)}`) as string;
-}
-
-function scoreTone(score: number) {
-  if (score >= 70) return "text-emerald-600";
-  if (score >= 40) return "text-amber-600";
-  return "text-rose-600";
 }
 
 interface Resume {
@@ -142,74 +127,124 @@ export default function JobDetailPage() {
       <div className="mx-auto max-w-2xl space-y-4">
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
         >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
           {error}
         </div>
-        <Link href="/jobs" className="text-sm text-indigo-600 hover:underline">
-          ← Back to Jobs
+        <Link
+          href="/jobs"
+          className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
+        >
+          <Icon name="arrowLeft" size={14} />
+          Back to jobs
         </Link>
       </div>
     );
   }
 
   const required = job?.structured_requirements?.skills ?? [];
-  const salary = formatSalary(job);
+  const salary = job
+    ? formatSalary(job.salary_min, job.salary_max, job.salary_currency)
+    : null;
+  const initial = (job?.company ?? job?.title ?? "?").trim().charAt(0).toUpperCase();
 
   return (
     <div className="mx-auto max-w-3xl animate-fade-in space-y-6">
-      <Link href="/jobs" className="text-sm text-indigo-600 hover:underline">
-        ← Back to Jobs
+      <Link
+        href="/jobs"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition-colors hover:text-brand-600"
+      >
+        <Icon name="arrowLeft" size={14} />
+        Back to jobs
       </Link>
 
+      {/* Header */}
       <Card>
-        <CardBody className="space-y-4">
+        <CardBody className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-bold">{job?.title}</h1>
-              <p className="text-gray-500">
-                {job?.company}
-                {job?.location ? ` · ${job.location}` : ""}
-              </p>
-              <p className="mt-1 text-sm">
-                {salary ? (
-                  <Badge tone="success">{salary}</Badge>
-                ) : (
-                  <span className="text-gray-400">No salary data</span>
-                )}
-              </p>
-              {job?.source && (
-                <p className="mt-2 text-xs uppercase tracking-wide text-gray-400">
-                  Source: {job.source}
+            <div className="flex min-w-0 items-start gap-4">
+              <span
+                aria-hidden="true"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-violet-500 text-lg font-semibold text-white"
+              >
+                {initial}
+              </span>
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold tracking-tight text-ink-950 sm:text-2xl">
+                  {job?.title}
+                </h1>
+                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="building" size={13} className="text-ink-400" />
+                    {job?.company ?? "—"}
+                  </span>
+                  {job?.location && (
+                    <span className="inline-flex items-center gap-1">
+                      <Icon name="mapPin" size={13} className="text-ink-400" />
+                      {job.location}
+                    </span>
+                  )}
                 </p>
-              )}
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {salary ? (
+                    <Badge tone="success" dot>
+                      {salary}
+                    </Badge>
+                  ) : (
+                    <span className="text-xs text-ink-400">No salary data</span>
+                  )}
+                  {job?.source && <Badge tone="neutral">{job.source}</Badge>}
+                </div>
+              </div>
             </div>
             {score !== null && (
-              <div className="text-right">
-                <p className={`text-3xl font-bold ${scoreTone(score)}`}>
-                  {score}%
+              <div className="text-center">
+                <ProgressRing score={score} size={72} strokeWidth={5} label="Match score" />
+                <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">
+                  match
                 </p>
-                <p className="text-xs text-gray-500">match</p>
               </div>
             )}
           </div>
 
           {job?.raw_description && (
-            <p className="whitespace-pre-line text-sm text-gray-600">
-              {job.raw_description}
-            </p>
+            <div className="border-t border-ink-100 pt-4">
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-400">
+                Job description
+              </h2>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-ink-700">
+                {job.raw_description}
+              </p>
+            </div>
           )}
 
           {required.length > 0 && (
-            <div>
-              <h2 className="mb-2 text-sm font-medium">Required skills</h2>
+            <div className="border-t border-ink-100 pt-4">
+              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-ink-400">
+                Required skills
+              </h2>
               <div className="flex flex-wrap gap-2">
-                {required.map((s, i) => (
-                  <Badge key={i} tone={gap.includes(s) ? "danger" : "brand"}>
-                    {s}
-                  </Badge>
-                ))}
+                {required.map((s, i) =>
+                  gap.includes(s) ? (
+                    <Badge key={i} tone="danger" dot>
+                      {s}
+                    </Badge>
+                  ) : (
+                    <Badge key={i} tone="brand">
+                      <Icon name="check" size={10} />
+                      {s}
+                    </Badge>
+                  )
+                )}
               </div>
+              {gap.length > 0 && (
+                <p className="mt-2 text-xs text-ink-500">
+                  <span className="font-medium text-rose-600">{gap.length}</span> of{" "}
+                  {required.length} required skills are missing from your matched
+                  resume.
+                </p>
+              )}
             </div>
           )}
         </CardBody>
@@ -218,8 +253,9 @@ export default function JobDetailPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
         >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
           {error}
         </div>
       )}
@@ -227,14 +263,16 @@ export default function JobDetailPage() {
       {resumes.length === 0 ? (
         <Card>
           <CardBody className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-gray-600">
+            <p className="flex items-center gap-2 text-sm text-ink-600">
+              <Icon name="info" size={15} className="text-brand-500" />
               Upload a resume to check your match and apply.
             </p>
             <Link
               href="/upload"
-              className="text-sm font-medium text-indigo-600 hover:underline"
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline"
             >
-              Upload Resume →
+              Upload resume
+              <Icon name="arrowRight" size={13} />
             </Link>
           </CardBody>
         </Card>
@@ -261,9 +299,11 @@ export default function JobDetailPage() {
                 loading={matching}
                 disabled={!resumeId}
               >
-                Check Match
+                <Icon name="target" size={14} />
+                Check match
               </Button>
               <Button onClick={apply} loading={applying} disabled={!resumeId}>
+                <Icon name="arrowRight" size={14} />
                 Apply
               </Button>
             </div>
