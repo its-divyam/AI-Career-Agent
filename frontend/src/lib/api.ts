@@ -31,6 +31,42 @@ export interface RequirementMatchItem {
   score: number;
 }
 
+/** Connected-portal status (honest: connection ≠ job-data access). */
+export interface PortalConnection {
+  provider: string;
+  label: string;
+  capabilities: Record<string, boolean>;
+  approval_requirement: string;
+  status:
+    | "not_connected"
+    | "pending_authorization"
+    | "connected"
+    | "connected_no_job_access"
+    | "disconnected"
+    | "error";
+  connected: boolean;
+  scopes?: string[];
+  external_account_label?: string | null;
+  token_expires_at?: string | null;
+  last_sync_at?: string | null;
+  sync_note?: string | null;
+  last_error?: string | null;
+}
+
+export interface PortalCatalogEntry {
+  provider: string;
+  label: string;
+  homepage: string;
+  docs_url: string | null;
+  connectable: boolean;
+  credentials_configured: boolean;
+  requested_scopes: string[];
+  capabilities: Record<string, boolean>;
+  approval_requirement: string;
+  data_notes: string;
+  alternatives: string[];
+}
+
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("token");
@@ -584,6 +620,37 @@ export const api = {
           created_at: string | null;
         }[]
       >(`/resumes/${id}/revisions`),
+  },
+  portals: {
+    list: () =>
+      request<{
+        portals: PortalConnection[];
+        catalog: PortalCatalogEntry[];
+      }>("/portals"),
+    connect: (provider: string) =>
+      request<{
+        provider: string;
+        status: string;
+        connected?: boolean;
+        authorization_url?: string;
+        state?: string;
+        reason?: string;
+        alternatives?: string[];
+      }>(`/portals/${provider}/connect`, { method: "POST" }),
+    disconnect: (provider: string) =>
+      request<{ provider: string; status: string; connected: boolean }>(
+        `/portals/${provider}/disconnect`,
+        { method: "POST" }
+      ),
+    refresh: (provider: string) =>
+      request<{ provider: string; status: string; connected: boolean }>(
+        `/portals/${provider}/refresh`,
+        { method: "POST" }
+      ),
+    callback: (provider: string, code: string, state: string) =>
+      request<{ provider: string; status: string; connected: boolean }>(
+        `/portals/${provider}/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`
+      ),
   },
   skillGap: {
     list: () =>

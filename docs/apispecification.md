@@ -117,6 +117,45 @@ preferred skills, experience years, education, certifications,
 responsibilities), caches the result on the job row
 (`structured_requirements`) and returns it.
 
+## 2b. Connected portals
+
+Connection statuses are honest by construction: `connected_no_job_access`
+means OAuth succeeded but the provider grants no job data to standard
+accounts (LinkedIn member auth = identity only); `pending_authorization`
+means the adapter exists but the provider requires a partnership. Tokens are
+encrypted at rest and never returned. The callback endpoint is
+unauthenticated by design — the signed, TTL-bound state carries the user.
+
+#### GET /portals
+Portal catalog + the user's connection statuses: `{ "portals": [{ "provider",
+"label", "capabilities", "approval_requirement", "status", "connected",
+"scopes"?, "external_account_label"?, "last_sync_at"?, "sync_note"?,
+"last_error"? }], "catalog": [...] }`.
+
+#### POST /portals/{provider}/connect
+LinkedIn (with `LINKEDIN_CLIENT_ID` configured): `{ "authorization_url",
+"state", "status": "authorization_required" }`. Naukri/Indeed: `{ "status":
+"pending_authorization", "reason", "alternatives" }`. Errors: `404` unknown
+provider A `400` OAuth client not configured.
+
+#### GET /portals/{provider}/callback?code&state
+OAuth redirect target. Validates the signed state (signature, provider,
+10-minute TTL), exchanges the code, stores encrypted tokens. Response:
+`{ "provider", "status", "connected" }`. Errors: `400` invalid state /
+provider error A `502` token exchange failed.
+
+#### POST /portals/{provider}/disconnect
+Revokes at the provider (best-effort), clears stored tokens, marks
+disconnected. `404` when no connection exists (per-user isolation).
+
+#### POST /portals/{provider}/refresh
+Refreshes the access token using the stored encrypted refresh token.
+`404` no refreshable connection A `409` stored token undecryptable (reconnect)
+A `502` provider refresh failed.
+
+#### GET /portals/{provider}/status
+Single connection status with the same shape as the `portals` list entries.
+
 ## 3. Skill gap
 
 ### POST /skill-gap

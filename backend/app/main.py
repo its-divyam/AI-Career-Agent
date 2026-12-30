@@ -25,6 +25,7 @@ from app.api import (
     sources,
     dashboard,
     notifications,
+    portals,
 )
 from app.utils.limits import limiter
 from app.utils import metrics
@@ -122,3 +123,4 @@ app.include_router(discovery.router, prefix=settings.API_V1_PREFIX)
 app.include_router(sources.router, prefix=settings.API_V1_PREFIX)
 app.include_router(dashboard.router, prefix=settings.API_V1_PREFIX)
 app.include_router(notifications.router, prefix=settings.API_V1_PREFIX)
+app.include_router(portals.router, prefix=settings.API_V1_PREFIX)

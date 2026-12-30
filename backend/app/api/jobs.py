@@ -64,7 +64,14 @@ from app.utils.limits import limiter
 
 router = APIRouter(tags=["jobs"])
 
-IMPORT_SOURCES = {"manual", "email", *UNSUPPORTED_PLATFORMS.keys()}
+# Platforms accepted for attribution on manual/bulk/email imports: the
+# pending-authorization providers (no automated fetching) plus the ones with
+# no adapter path at all. LinkedIn/Naukri/Indeed stay importable by hand —
+# a pending partner API never blocks manual import attribution.
+IMPORT_SOURCES = {
+    "manual", "email", "linkedin", "naukri", "indeed",
+    *UNSUPPORTED_PLATFORMS.keys(),
+}
 MAX_BULK_JOBS = 500
 MAX_CSV_BYTES = 5 * 1024 * 1024
 MAX_EMAIL_BYTES = 2 * 1024 * 1024
@@ -1175,12 +1182,25 @@ async def job_analysis(
             except Exception:  # noqa: BLE001
                 skill_gap_detail = None
 
+    recommendation_block = None
+    from app.models.portal import JobRecommendation
+    from app.services.recommendation_engine import recommendation_to_dict
+
+    rec_row = (await db.execute(
+        select(JobRecommendation).where(
+            JobRecommendation.user_id == user.id, JobRecommendation.job_id == job.id
+        )
+    )).scalar_one_or_none()
+    if rec_row is not None:
+        recommendation_block = recommendation_to_dict(rec_row)
+
     return {
         "job": card,
         "job_detail": _job_detail(job).model_dump(),
         "match": match_block,
         "eligibility": elig_block,
         "skill_gap": skill_gap_detail,
+        "recommendation": recommendation_block,
         "state": {
             "is_saved": bool(state.is_saved) if state is not None else False,
             "is_excluded": bool(state.is_excluded) if state is not None else False,

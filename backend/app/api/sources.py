@@ -94,6 +94,14 @@ async def toggle_source(
             detail=f"{name} has no legitimate automated integration; use manual/email import instead",
         )
     if not adapter.supports_auto_fetch:
+        if adapter.kind == "pending_authorization":
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{name} is awaiting provider authorization; use manual/email "
+                    "import until a partner API is available"
+                ),
+            )
         raise HTTPException(
             status_code=400,
             detail=f"{name} is an import channel and is always available via /jobs/import",

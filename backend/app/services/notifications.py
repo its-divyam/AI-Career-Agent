@@ -121,6 +121,38 @@ async def notify_matches(
     return created
 
 
+async def notify_internship_match(
+    session: AsyncSession,
+    user_id: str,
+    job: Job,
+    recommendation,
+    prefs: dict,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Alert for high-compatibility internships (aggregation Phase 11).
+
+    Deduped per job (no daily component: one alert per internship ever) and
+    opt-out via the internships notification preference when present.
+    """
+    if prefs.get("notify_internships", True) is False:
+        return 0
+    reasons = list((recommendation.reasons or []))[:2]
+    body = f"Recommendation score {recommendation.score:.0f}/100."
+    if reasons:
+        body += " " + " ".join(reasons)
+    n = await create_notification(
+        session, user_id,
+        kind="internship_match",
+        title=f"Internship match: {job.title}" + (f" at {job.company}" if job.company else ""),
+        body=body,
+        link=f"/jobs/{job.id}",
+        severity="info",
+        dedupe_key=f"internship:{job.id}",
+    )
+    return 1 if n else 0
+
+
 async def notify_source_failure(
     session: AsyncSession,
     user_id: str,

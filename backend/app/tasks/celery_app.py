@@ -87,6 +87,27 @@ def build_beat_schedule(settings_obj=settings) -> dict:
         "task": "career.weekly_reports",
         "schedule": crontab(day_of_week="monday", hour=8, minute=0),
     }
+
+    # --- Aggregation engine sync (Phase 7) ---
+    if getattr(settings_obj, "SYNC_NEW_JOBS_ENABLED", True):
+        every = max(1, int(getattr(settings_obj, "SYNC_NEW_JOBS_EVERY_HOURS", 6)))
+        # crontab supports step values; run at :15 past the hour every N hours
+        # (offset from the daily discovery run at :00).
+        schedule["sync-new-jobs"] = {
+            "task": "career.sync_new_jobs",
+            "schedule": crontab(hour=f"*/{every}", minute=15),
+        }
+    if getattr(settings_obj, "SYNC_VERIFY_ENABLED", True):
+        every = max(1, int(getattr(settings_obj, "SYNC_VERIFY_EVERY_HOURS", 24)))
+        schedule["verify-jobs"] = {
+            "task": "career.verify_jobs",
+            "schedule": crontab(hour=f"*/{every}", minute=45),
+        }
+    if getattr(settings_obj, "SYNC_EXPIRE_DAILY", True):
+        schedule["expire-jobs"] = {
+            "task": "career.expire_jobs",
+            "schedule": crontab(hour=2, minute=30),
+        }
     return schedule
 
 
