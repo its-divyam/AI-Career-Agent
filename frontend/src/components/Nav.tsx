@@ -32,6 +32,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { href: "/jobs/recommended", label: "Recommended", icon: "target" },
       { href: "/jobs/saved", label: "Saved", icon: "bookmark" },
       { href: "/applications", label: "Applications", icon: "briefcase" },
+      { href: "/portals", label: "Connected Portals", icon: "globe" },
     ],
   },
   {

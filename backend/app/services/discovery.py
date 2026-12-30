@@ -114,6 +114,9 @@ def _empty_stats() -> dict:
         "ineligible": 0,
         "evaluation_errors": 0,
         "notifications_created": 0,
+        "recommendations_computed": 0,
+        "recommendation_errors": 0,
+        "internship_alerts": 0,
     }
 
 
@@ -287,14 +290,22 @@ async def run_discovery_for_user(
             await session.flush()
 
             if not adapter.credentials_configured():
+                reason = (
+                    f"not configured (set ADZUNA_APP_ID and ADZUNA_APP_KEY)"
+                    if source == "adzuna"
+                    else None
+                )
+                if reason is None:
+                    health = await adapter.health_check()
+                    reason = str(health.get("message") or "not configured")
                 source_run.status = "skipped"
-                source_run.error_message = "not configured (set ADZUNA_APP_ID and ADZUNA_APP_KEY)"
+                source_run.error_message = reason
                 source_run.finished_at = now
                 source_run.duration_ms = 0
                 stats["sources_skipped"] += 1
                 source_summaries.append({
                     "source": source, "status": "skipped",
-                    "error": source_run.error_message,
+                    "error": reason,
                     "jobs_fetched": 0, "jobs_inserted": 0, "jobs_updated": 0,
                     "jobs_duplicates": 0, "jobs_rejected": 0,
                     "rate_limited": False, "attempts": 0,
@@ -441,6 +452,38 @@ async def run_discovery_for_user(
                 stats[class_key] += 1
             notify_pairs.append((job, advanced))
 
+            # --- Personalized recommendation (aggregation Phase 8) ---
+            # Separate ranking signal persisted alongside (never replacing)
+            # the legacy match score and eligibility.
+            try:
+                from app.services.recommendation_engine import (
+                    compute_recommendation,
+                    persist_recommendation,
+                    run_ats_for_job,
+                )
+
+                ats_total, ats_result = await run_ats_for_job(parsed, job, prefs)
+                rec = await compute_recommendation(
+                    job, profile, prefs,
+                    ats_total=ats_total, ats_result=ats_result,
+                    eligibility=advanced.get("eligibility"), now=now,
+                )
+                await persist_recommendation(
+                    session, user_id=user_id, job=job, result=rec, now=now
+                )
+                stats["recommendations_computed"] += 1
+                if (job.employment_type or "") == "internship" and rec.score >= 50:
+                    from app.services.notifications import notify_internship_match
+
+                    stats["internship_alerts"] += await notify_internship_match(
+                        session, user_id, job, rec, prefs, now=now
+                    )
+            except Exception as exc:  # noqa: BLE001 — ranking is additive
+                logger.warning(
+                    "recommendation failed for job %s: %s", job.id, str(exc)[:200]
+                )
+                stats["recommendation_errors"] += 1
+
         # --- Notifications ---
         try:
             stats["notifications_created"] += await notify_matches(
@@ -544,10 +587,15 @@ async def run_discovery_for_all_users(
     now: datetime | None = None,
     fetch_fn=None,
     commit: bool = True,
+    run_key: str | None = None,
+    per_source_limit: int | None = None,
+    create_report: bool = True,
 ) -> dict:
     """Scheduled discovery fan-out across active users (parsed resume + enabled).
 
     Commits per user so a failure for one user never discards another's work.
+    ``run_key`` lets callers bucket runs (e.g. six-hourly sync) so beat
+    retries stay idempotent without colliding with the daily discovery key.
     """
     now = _aware(now) or datetime.now(timezone.utc)
     run_date = run_date or now.date()
@@ -559,7 +607,8 @@ async def run_discovery_for_all_users(
         try:
             res = await run_discovery_for_user(
                 session, user_id=uid, trigger=trigger, run_date=run_date,
-                now=now, fetch_fn=fetch_fn,
+                now=now, fetch_fn=fetch_fn, run_key=run_key,
+                per_source_limit=per_source_limit, create_report=create_report,
             )
             if commit:
                 await session.commit()

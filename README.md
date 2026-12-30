@@ -2,6 +2,36 @@
 
 An AI-powered career assistant that parses resumes, identifies skill gaps against target roles, and provides personalized project/resource recommendations — all with a human-in-the-loop approach.
 
+## Multi-Platform Job Aggregation Engine
+
+A centralized job & internship discovery system built on top of the automation platform:
+
+- **Connector framework** — every source declares an explicit capability matrix (`fetch_jobs`, `search_jobs`, `authenticate`, `refresh_connection`, `disconnect`, ...). Nothing pretends to do more than its provider permits.
+- **Operational sources (no credentials needed):** Remotive, Arbeitnow, RemoteOK (public APIs with attribution) plus **Greenhouse, Lever, Ashby, SmartRecruiters** company job boards — official public ATS posting APIs. Configure which company boards to follow with `GREENHOUSE_BOARDS`, `LEVER_COMPANIES`, `ASHBY_ORGS`, `SMARTRECRUITERS_COMPANIES` (comma-separated tokens). Unconfigured connectors report themselves unconfigured and are skipped — never faked.
+- **Connected portals (OAuth 2.0):** LinkedIn connects through its official authorization flow (identity scopes only). Connection status is always honest: LinkedIn shows **“Connected — identity only”** because member OAuth does not grant job-search data. Naukri and Indeed adapters exist as `pending_authorization` — they will activate only when a partner program is available. Portal passwords are never requested or stored; tokens are encrypted at rest (`OAUTH_ENCRYPTION_KEY`), state is HMAC-signed with TTL (CSRF), and revocation clears tokens locally and at the provider.
+- **Ingestion pipeline:** connector → normalization → validation → dedup → persistence → expiry → AI matching. Per-source retry/backoff, rate-limit handling and failure isolation (one dead source never sinks a sync run).
+- **Cross-source dedup:** deterministic matching (external IDs, canonical URLs, company/title/location, description similarity) with duplicate **confidence** scores; ambiguous merges (confidence < 0.75) are flagged for manual review. Every source observation is preserved in `job_source_listings` with attribution to the canonical job.
+- **Sync schedule (Celery beat):** new-job discovery every `SYNC_NEW_JOBS_EVERY_HOURS` (default 6h, idempotent time-bucketed run keys), listing verification every 24h, expiry/staleness sweep daily.
+- **Personalized recommendations:** a separate `recommendation-1` engine (distinct from the legacy match score and from ATS compatibility) combining job-specific ATS compatibility, required-skill coverage, experience eligibility, location/work-mode/employment-type fit, freshness and internship alignment — persisted per user/job with reasons, matched/missing skills and warnings. High-compatibility internships raise deduplicated alerts.
+- **Frontend:** the Connected Portals page (`/portals`) shows connection status, authorized capabilities, sync state and errors; job details expose the recommendation and ATS breakdown via `GET /jobs/{id}/analysis`.
+
+### Aggregation environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GREENHOUSE_BOARDS` | empty | Comma-separated Greenhouse board tokens to follow |
+| `LEVER_COMPANIES` | empty | Comma-separated Lever company handles |
+| `ASHBY_ORGS` | empty | Comma-separated Ashby organization handles |
+| `SMARTRECRUITERS_COMPANIES` | empty | Comma-separated SmartRecruiters company ids |
+| `SYNC_NEW_JOBS_ENABLED` / `SYNC_NEW_JOBS_EVERY_HOURS` | `true` / `6` | Incremental discovery cadence |
+| `SYNC_VERIFY_ENABLED` / `SYNC_VERIFY_EVERY_HOURS` | `true` / `24` | Listing verification cadence |
+| `SYNC_EXPIRE_DAILY` | `true` | Daily expiry/staleness sweep |
+| `SYNC_PER_SOURCE_LIMIT` | `25` | Per-source fetch cap for scheduled syncs |
+| `OAUTH_ENCRYPTION_KEY` | derived | Key for encrypting OAuth tokens (required outside development) |
+| `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` / `LINKEDIN_REDIRECT_URI` | empty | LinkedIn OAuth app credentials |
+
+Provider approval requirements are documented in-app on `/portals`; no scraping, CAPTCHA/anti-bot bypass, or credential-based login exists anywhere in the codebase.
+
 ## Resume Intelligence & ATS Engine (2026 upgrade)
 
 The resume pipeline was rebuilt into an explainable, evidence-based intelligence platform while preserving every existing feature and API contract:

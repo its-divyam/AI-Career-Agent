@@ -7,6 +7,11 @@ from app.models.resume_intel import (
     ResumeRecommendation,
     ResumeRevision,
 )
+from app.models.portal import (
+    JobSourceConnection,
+    JobSourceListing,
+    JobRecommendation,
+)
 from app.models.skill import Skill, UserSkill, SkillGapResult
 from app.models.job import (
     DailyReport,
@@ -35,6 +40,9 @@ __all__ = [
     "ATSAnalysis",
     "ResumeRecommendation",
     "ResumeRevision",
+    "JobSourceConnection",
+    "JobSourceListing",
+    "JobRecommendation",
     "Skill",
     "UserSkill",
     "SkillGapResult",

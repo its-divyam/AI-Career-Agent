@@ -35,6 +35,36 @@ class Settings(BaseSettings):
     ADZUNA_APP_KEY: str = ""
     ADZUNA_COUNTRY: str = "in"  # ISO 3166 country code in the API path
 
+    # --- Aggregation engine: company ATS job boards (official public APIs) ---
+    # Comma-separated company board tokens / handles to follow. Empty means
+    # the connector reports itself unconfigured and is skipped — never faked.
+    GREENHOUSE_BOARDS: str = ""
+    LEVER_COMPANIES: str = ""
+    ASHBY_ORGS: str = ""
+    SMARTRECRUITERS_COMPANIES: str = ""
+
+    # --- Aggregation engine: sync schedule (defaults; never exceed provider
+    # rate limits, and per-source isolation always applies) ---
+    SYNC_NEW_JOBS_ENABLED: bool = True
+    SYNC_NEW_JOBS_EVERY_HOURS: int = 6
+    SYNC_VERIFY_ENABLED: bool = True
+    SYNC_VERIFY_EVERY_HOURS: int = 24
+    SYNC_EXPIRE_DAILY: bool = True
+    SYNC_PER_SOURCE_LIMIT: int = 25
+
+    # --- Aggregation engine: connected portals (OAuth 2.0) ---
+    # Client credentials live in the environment only; tokens are stored
+    # encrypted and never logged or returned. A connection never implies
+    # job-data access — see portal_connections.PROVIDERS.
+    OAUTH_ENCRYPTION_KEY: str = ""
+    LINKEDIN_CLIENT_ID: str = ""
+    LINKEDIN_CLIENT_SECRET: str = ""
+    LINKEDIN_REDIRECT_URI: str = "http://localhost:3000/portals/callback/linkedin"
+    INDEED_CLIENT_ID: str = ""
+    INDEED_CLIENT_SECRET: str = ""
+    NAUKRI_CLIENT_ID: str = ""
+    NAUKRI_CLIENT_SECRET: str = ""
+
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_DEFAULT: str = "60/minute"
     RATE_LIMIT_AUTH: str = "10/minute"

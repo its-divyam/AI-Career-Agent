@@ -1138,6 +1138,11 @@ def test_scheduler_helpers_and_beat_schedule():
         DAILY_REPORT_ENABLED=True,
         DAILY_REPORT_HOUR=21,
         DAILY_REPORT_MINUTE=0,
+        SYNC_NEW_JOBS_ENABLED=True,
+        SYNC_NEW_JOBS_EVERY_HOURS=6,
+        SYNC_VERIFY_ENABLED=True,
+        SYNC_VERIFY_EVERY_HOURS=24,
+        SYNC_EXPIRE_DAILY=True,
     ))
     assert custom["daily-job-discovery"]["task"] == "career.daily_job_discovery"
     assert custom["daily-job-discovery"]["schedule"].hour == {1}
@@ -1150,8 +1155,12 @@ def test_scheduler_helpers_and_beat_schedule():
     assert weekly["schedule"].hour == {8}
     assert weekly["schedule"].minute == {0}
     assert weekly["schedule"].day_of_week == {1}  # Monday (unchanged, UTC)
+    # Aggregation-engine sync tasks are scheduled from their own cadences.
+    assert custom["sync-new-jobs"]["task"] == "career.sync_new_jobs"
+    assert custom["verify-jobs"]["task"] == "career.verify_jobs"
+    assert custom["expire-jobs"]["task"] == "career.expire_jobs"
 
-    # Disabled flags remove daily jobs but weekly reports remain.
+    # Disabled flags remove daily jobs and the sync tasks; weekly reports remain.
     disabled = build_beat_schedule(SimpleNamespace(
         DAILY_DISCOVERY_ENABLED=False,
         DAILY_DISCOVERY_HOUR=7,
@@ -1160,6 +1169,9 @@ def test_scheduler_helpers_and_beat_schedule():
         DAILY_REPORT_ENABLED=False,
         DAILY_REPORT_HOUR=21,
         DAILY_REPORT_MINUTE=0,
+        SYNC_NEW_JOBS_ENABLED=False,
+        SYNC_VERIFY_ENABLED=False,
+        SYNC_EXPIRE_DAILY=False,
     ))
     assert set(disabled) == {"weekly-progress-reports"}
 

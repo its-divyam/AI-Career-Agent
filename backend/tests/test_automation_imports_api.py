@@ -490,13 +490,17 @@ async def test_sources_list_toggle_health_and_unsupported(api, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     names = {s["name"]: s for s in body["sources"]}
-    assert {"remotive", "arbeitnow", "remoteok", "adzuna", "email"} <= set(names)
-    assert set(body["unsupported_platforms"]) == {
-        "linkedin", "naukri", "indeed", "foundit", "wellfound", "cutshort"
-    }
+    assert {"remotive", "arbeitnow", "remoteok", "adzuna", "email",
+            "greenhouse", "lever", "ashby", "smartrecruiters"} <= set(names)
+    # Only the platforms with no adapter path at all remain "unsupported";
+    # LinkedIn/Naukri/Indeed are pending-authorization adapters now.
+    assert set(body["unsupported_platforms"]) == {"foundit", "wellfound", "cutshort"}
     assert names["linkedin"]["supports_auto_fetch"] is False
-    assert names["linkedin"]["status"] == "unsupported"
+    assert names["linkedin"]["status"] == "pending_authorization"
     assert names["linkedin"]["alternative"]
+    assert names["linkedin"]["capabilities"]["fetch_jobs"] is False
+    assert names["greenhouse"]["capabilities"]["fetch_jobs"] is True
+    assert names["greenhouse"]["configured"] is False  # no boards configured in tests
     assert names["adzuna"]["configured"] is False
     assert names["adzuna"]["status"] == "needs_configuration"
     assert names["email"]["enabled"] is False

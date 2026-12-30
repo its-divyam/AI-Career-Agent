@@ -23,6 +23,7 @@ from app.services.normalization import (
 )
 
 DEDUP_SIMILARITY_THRESHOLD = 0.55
+DUPLICATE_REVIEW_THRESHOLD = 0.75  # below this, ambiguous merges get human review
 
 
 def _utcnow() -> datetime:
@@ -51,8 +52,15 @@ def _listing_status_for(record: dict, now: datetime) -> str:
     return "active"
 
 
-async def _find_duplicate(session: AsyncSession, record: dict, now: datetime) -> tuple[Job | None, str | None]:
-    """Return (existing_job, reason) when the record duplicates a stored job."""
+async def _find_duplicate(
+    session: AsyncSession, record: dict, now: datetime
+) -> tuple[Job | None, str | None, float | None]:
+    """Return (existing_job, reason, confidence) when the record duplicates a stored job.
+
+    Confidence is deterministic (1.0 exact ids, 0.95 dedup hash, otherwise a
+    weighted company/title/location/description match) and drives the
+    manual-review flag for ambiguous merges.
+    """
     # 1. Exact source + external id is handled separately by the caller.
     # 2. Canonical URL match.
     canonical = record.get("canonical_url")
@@ -61,7 +69,7 @@ async def _find_duplicate(session: AsyncSession, record: dict, now: datetime) ->
             select(Job).where(Job.canonical_url == canonical).limit(1)
         )).scalar_one_or_none()
         if found is not None:
-            return found, "canonical_url"
+            return found, "canonical_url", 1.0
 
     dedup_hash = record.get("dedup_hash")
     norm_company = record.get("normalized_company")
@@ -81,6 +89,7 @@ async def _find_duplicate(session: AsyncSession, record: dict, now: datetime) ->
     seen_ids: set[str] = set()
     new_desc = record.get("raw_description") or ""
     new_loc = record.get("normalized_location") or ""
+    best: tuple[Job, str, float] | None = None
     for cand in candidates:
         if str(cand.id) in seen_ids:
             continue
@@ -103,9 +112,59 @@ async def _find_duplicate(session: AsyncSession, record: dict, now: datetime) ->
             # Never merge based on company+title alone when descriptions are
             # missing — could be two genuinely different vacancies.
             continue
-        if description_similarity(old_desc, new_desc) >= DEDUP_SIMILARITY_THRESHOLD:
-            return cand, "similar_listing"
-    return None, None
+        similarity = description_similarity(old_desc, new_desc)
+        if similarity >= DEDUP_SIMILARITY_THRESHOLD:
+            confidence = min(1.0, 0.5 + 0.45 * similarity + (0.05 if c_loc and new_loc else 0.0))
+            if best is None or confidence > best[2]:
+                best = (cand, "similar_listing", round(confidence, 3))
+    if best is not None:
+        return best
+    return None, None, None
+
+
+async def _upsert_listing(
+    session: AsyncSession,
+    *,
+    job: Job,
+    source: str,
+    external_id: str,
+    record: dict,
+    now: datetime,
+    duplicate_of_source: str | None = None,
+    duplicate_confidence: float | None = None,
+    dedup_reason: str | None = None,
+) -> None:
+    """Record source-level provenance for this listing (Phase 5).
+
+    Cross-source duplicates keep their own listing row pointing at the
+    canonical job — source attribution is preserved, never overwritten.
+    """
+    from app.models.portal import JobSourceListing
+
+    listing = (await session.execute(
+        select(JobSourceListing).where(
+            JobSourceListing.source == source,
+            JobSourceListing.external_id == external_id,
+        )
+    )).scalar_one_or_none()
+    if listing is None:
+        listing = JobSourceListing(
+            job_id=job.id, source=source, external_id=external_id, first_seen_at=now
+        )
+        session.add(listing)
+    elif str(listing.job_id) != str(job.id):
+        # The same external listing now resolves to a different canonical job
+        # (a merge decision changed): repoint it.
+        listing.job_id = job.id
+    listing.url = record.get("url") or listing.url
+    listing.canonical_url = record.get("canonical_url") or listing.canonical_url
+    listing.company = record.get("company") or listing.company
+    listing.title = record.get("title") or listing.title
+    listing.listing_status = _listing_status_for(record, now)
+    listing.duplicate_of_source = duplicate_of_source
+    listing.duplicate_confidence = duplicate_confidence
+    listing.dedup_reason = dedup_reason
+    listing.last_seen_at = now
 
 
 def _apply_record_to_job(job: Job, record: dict, now: datetime, *, is_new: bool) -> None:
@@ -195,6 +254,10 @@ async def upsert_job(
         for key, old in old_values.items():
             if getattr(existing, key) != old:
                 changes.append(key)
+        await _upsert_listing(
+            session, job=existing, source=source, external_id=external_id,
+            record=merged, now=now,
+        )
         await session.flush()
         return {
             "status": "updated",
@@ -204,7 +267,7 @@ async def upsert_job(
             "reconfirmed": previous_seen is not None,
         }
 
-    dup, reason = await _find_duplicate(session, record, now)
+    dup, reason, confidence = await _find_duplicate(session, record, now)
     if dup is not None:
         # Cross-source duplicate: keep the original row (source attribution),
         # record where else it was seen and refresh freshness metadata.
@@ -214,6 +277,17 @@ async def upsert_job(
         if not any(s.get("source") == source and s.get("external_id") == external_id for s in seen):
             seen.append(seen_entry)
         reqs["seen_sources"] = seen[-10:]
+        # Ambiguous merges (moderate confidence) are flagged for human review
+        # instead of silently accepted.
+        if confidence is not None and confidence < DUPLICATE_REVIEW_THRESHOLD:
+            reqs["duplicate_review"] = {
+                "confidence": confidence,
+                "reason": reason,
+                "duplicate_source": source,
+                "duplicate_external_id": external_id,
+            }
+        else:
+            reqs.pop("duplicate_review", None)
         if not reqs.get("skills"):
             reqs["skills"] = precomputed_skills or extract_job_skills(dup.title, dup.raw_description or "")
         dup.structured_requirements = reqs
@@ -227,11 +301,18 @@ async def upsert_job(
             dup.canonical_url = record["canonical_url"]
         if not dup.url and record.get("url"):
             dup.url = record["url"]
+        await _upsert_listing(
+            session, job=dup, source=source, external_id=external_id,
+            record=record, now=now,
+            duplicate_of_source=str(dup.source), duplicate_confidence=confidence,
+            dedup_reason=reason,
+        )
         await session.flush()
         return {
             "status": "duplicate",
             "job": dup,
             "dedup_reason": reason,
+            "duplicate_confidence": confidence,
             "changes": ["last_checked_at"],
         }
 
@@ -241,6 +322,10 @@ async def upsert_job(
     job.structured_requirements = {"skills": skills, "source_attribution": source}
     session.add(job)
     await session.flush()
+    await _upsert_listing(
+        session, job=job, source=source, external_id=external_id,
+        record=record, now=now,
+    )
     return {"status": "inserted", "job": job, "dedup_reason": None, "changes": []}
 
 
