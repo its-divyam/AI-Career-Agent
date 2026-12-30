@@ -48,6 +48,42 @@ class Settings(BaseSettings):
     # Comma-separated browser origins allowed by CORS (security.md §10).
     ALLOWED_ORIGINS: str = "http://localhost:3000"
 
+    # --- Automated daily job discovery (Phase 1) ---
+    DAILY_DISCOVERY_ENABLED: bool = True
+    DAILY_DISCOVERY_HOUR: int = 7          # local time in DAILY_DISCOVERY_TIMEZONE
+    DAILY_DISCOVERY_MINUTE: int = 0
+    DAILY_DISCOVERY_TIMEZONE: str = "Asia/Kolkata"
+    DAILY_DISCOVERY_LIMIT_PER_SOURCE: int = 25
+    # Daily report refresh (local time); discovery also upserts today's report.
+    DAILY_REPORT_ENABLED: bool = True
+    DAILY_REPORT_HOUR: int = 21
+    DAILY_REPORT_MINUTE: int = 0
+
+    # Listing freshness & source resilience.
+    JOB_STALE_AFTER_DAYS: int = 60
+    SOURCE_MAX_RETRIES: int = 2
+    SOURCE_RETRY_BACKOFF_SECONDS: float = 0.5
+    SOURCE_RATE_LIMIT_DELAY_SECONDS: float = 1.0
+
+    # --- Eligibility & suitability scoring (Phase 3) ---
+    # Weights are configurable; they are normalised if they do not sum to 1.
+    MATCH_WEIGHT_SKILL: float = 0.30
+    MATCH_WEIGHT_ROLE: float = 0.20
+    MATCH_WEIGHT_EXPERIENCE: float = 0.15
+    MATCH_WEIGHT_EDUCATION: float = 0.10
+    MATCH_WEIGHT_LOCATION: float = 0.10
+    MATCH_WEIGHT_EMPLOYMENT: float = 0.10
+    MATCH_WEIGHT_FRESHNESS: float = 0.05
+    MATCH_THRESHOLD_EXCELLENT: float = 80.0
+    MATCH_THRESHOLD_STRONG: float = 65.0
+    MATCH_THRESHOLD_MODERATE: float = 45.0
+    MATCH_INELIGIBLE_CAP: float = 20.0
+    # Optional LLM explanation during discovery (never required; cached per match).
+    DISCOVERY_LLM_RERANK: bool = False
+
+    # --- Generated documents (Phase 4) ---
+    GENERATED_DOCS_DIR: str = "./data/generated"
+
     @property
     def allowed_origins_list(self) -> list[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]

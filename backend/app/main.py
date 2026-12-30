@@ -9,7 +9,22 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
-from app.api import auth, resume, skill_gap, health, jobs, applications, task_routes, reports
+from app.api import (
+    auth,
+    resume,
+    skill_gap,
+    health,
+    jobs,
+    applications,
+    task_routes,
+    reports,
+    preferences,
+    profile,
+    discovery,
+    sources,
+    dashboard,
+    notifications,
+)
 from app.utils.limits import limiter
 from app.utils import metrics
 
@@ -97,3 +112,9 @@ app.include_router(jobs.router, prefix=settings.API_V1_PREFIX)
 app.include_router(applications.router, prefix=settings.API_V1_PREFIX)
 app.include_router(task_routes.router, prefix=settings.API_V1_PREFIX)
 app.include_router(reports.router, prefix=settings.API_V1_PREFIX)
+app.include_router(preferences.router, prefix=settings.API_V1_PREFIX)
+app.include_router(profile.router, prefix=settings.API_V1_PREFIX)
+app.include_router(discovery.router, prefix=settings.API_V1_PREFIX)
+app.include_router(sources.router, prefix=settings.API_V1_PREFIX)
+app.include_router(dashboard.router, prefix=settings.API_V1_PREFIX)
+app.include_router(notifications.router, prefix=settings.API_V1_PREFIX)

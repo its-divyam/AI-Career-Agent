@@ -67,12 +67,19 @@ async def delete_account(
     gap analyses, skills, weekly reports, and vector-store embeddings.
     The JWT becomes invalid immediately (the row is gone)."""
     from app.rag.store import delete_user_vectors
+    from sqlalchemy import delete as sa_delete
+    from app.models.job import JobSourceRun
 
     await delete_user_vectors(user.id)
     user_id = str(user.id)  # capture before the flush below deletes the row
 
+    # Standalone source-run rows have no discovery_run parent; remove by user.
+    await db.execute(sa_delete(JobSourceRun).where(JobSourceRun.user_id == user_id))
+
     # ORM cascades (User → resumes → gap results/applications → events,
-    # plus user_skills, job_matches, progress_reports) remove the rows.
+    # plus preferences, job states, discovery runs, eligibilities,
+    # notifications, daily reports, resume variants, application answers,
+    # user_skills, job_matches, progress_reports) remove the rows.
     await db.delete(user)
     await db.flush()
     return {"user_id": user_id, "deleted": True}

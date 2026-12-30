@@ -21,3 +21,13 @@ class User(Base):
     job_matches = relationship("JobMatch", back_populates="user", cascade="all, delete-orphan")
     applications = relationship("Application", back_populates="user", cascade="all, delete-orphan")
     progress_reports = relationship("ProgressReport", back_populates="user", cascade="all, delete-orphan")
+    job_preference = relationship(
+        "UserJobPreference", back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
+    job_states = relationship("UserJobState", back_populates="user", cascade="all, delete-orphan")
+    discovery_runs = relationship("DiscoveryRun", back_populates="user", cascade="all, delete-orphan")
+    job_eligibilities = relationship("JobEligibility", back_populates="user", cascade="all, delete-orphan")
+    notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
+    daily_reports = relationship("DailyReport", back_populates="user", cascade="all, delete-orphan")
+    resume_variants = relationship("ResumeVariant", back_populates="user", cascade="all, delete-orphan")
+    application_answers = relationship("ApplicationAnswer", back_populates="user", cascade="all, delete-orphan")

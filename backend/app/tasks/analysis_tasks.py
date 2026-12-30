@@ -7,14 +7,22 @@ checks on the status endpoint.
 
 import asyncio
 import concurrent.futures
+import logging
+from datetime import date, datetime, timezone
 
+from app.config import settings
 from app.database import async_session as _default_session_maker
 from app.models.user import User
 from app.services.analysis import run_and_persist_analysis
+from app.services.daily_reports import generate_daily_report
+from app.services.discovery import run_discovery_for_all_users
 from app.services.drafting import run_and_persist_draft
 from app.services.matching import run_and_persist_matches
+from app.services.preferences import active_user_ids
 from app.services.reports import generate_weekly_report
-from app.tasks.celery_app import celery_app
+from app.tasks.celery_app import celery_app, local_date_for
+
+logger = logging.getLogger("skillgraph.tasks")
 
 # Indirection so tests can point tasks at a throwaway DB.
 session_maker = _default_session_maker
@@ -88,6 +96,124 @@ def draft_application_task(self, user_id: str, application_id: str) -> dict:
                 await session.rollback()
                 raise
             return {"user_id": user_id, **result}
+
+    return _run_coro(_run())
+
+
+def _parse_task_date(value: str | None, tz_name: str | None) -> date:
+    if value:
+        if isinstance(value, date) and not isinstance(value, datetime):
+            return value
+        return date.fromisoformat(str(value))
+    return local_date_for(tz_name)
+
+
+@celery_app.task(
+    bind=True,
+    name="career.daily_job_discovery",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def daily_job_discovery_task(self, run_date: str | None = None) -> dict:
+    """Beat-scheduled: run idempotent daily discovery for every active user.
+
+    Scheduled runs use a per-user/per-day `run_key`, so broker/task retries
+    or duplicate triggers skip already completed runs and recover stale
+    running rows instead of duplicating work.
+    """
+
+    async def _run() -> dict:
+        rd = _parse_task_date(run_date, settings.DAILY_DISCOVERY_TIMEZONE)
+        now = datetime.now(timezone.utc)
+        async with session_maker() as session:
+            try:
+                summary = await run_discovery_for_all_users(
+                    session,
+                    trigger="scheduled",
+                    run_date=rd,
+                    now=now,
+                    commit=True,
+                )
+            except Exception:
+                await session.rollback()
+                raise
+        logger.info(
+            "daily job discovery finished date=%s users=%s succeeded=%s failed=%s skipped=%s",
+            summary.get("run_date"),
+            summary.get("user_count"),
+            summary.get("succeeded"),
+            summary.get("failed"),
+            summary.get("skipped"),
+        )
+        return summary
+
+    return _run_coro(_run())
+
+
+@celery_app.task(
+    bind=True,
+    name="career.daily_reports",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def daily_reports_task(self, report_date: str | None = None) -> dict:
+    """Beat-scheduled: upsert today's daily report for every active user.
+
+    Idempotent: one DailyReport row per (user, report_date); re-running
+    refreshes metrics instead of creating duplicates.
+    """
+
+    async def _run() -> dict:
+        rd = _parse_task_date(report_date, settings.DAILY_DISCOVERY_TIMEZONE)
+        now = datetime.now(timezone.utc)
+        async with session_maker() as session:
+            try:
+                user_ids = await active_user_ids(session, require_resume=False)
+            except Exception:
+                await session.rollback()
+                raise
+            generated = failed = 0
+            results: list[dict] = []
+            for uid in user_ids:
+                try:
+                    report = await generate_daily_report(
+                        session, user_id=uid, report_date=rd, now=now
+                    )
+                    await session.commit()
+                    generated += 1
+                    results.append({
+                        "user_id": uid,
+                        "status": "success",
+                        "report_id": str(report.id),
+                    })
+                except Exception as exc:  # noqa: BLE001 — isolate per-user failures
+                    await session.rollback()
+                    failed += 1
+                    logger.warning(
+                        "daily report failed for user %s: %s", uid, str(exc)[:200]
+                    )
+                    results.append({
+                        "user_id": uid,
+                        "status": "failed",
+                        "error": str(exc)[:200],
+                    })
+        logger.info(
+            "daily reports finished date=%s users=%s generated=%s failed=%s",
+            rd.isoformat(), len(user_ids), generated, failed,
+        )
+        return {
+            "report_date": rd.isoformat(),
+            "user_count": len(user_ids),
+            "generated": generated,
+            "failed": failed,
+            "results": results,
+        }
 
     return _run_coro(_run())
 
