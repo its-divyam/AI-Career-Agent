@@ -91,3 +91,29 @@ Additional implemented protections (see `docs/security.md` §10 for the mapping)
 - Docker Compose binds published ports to `127.0.0.1`; `backend/.env.docker`
   requires `JWT_SECRET_KEY` via `${JWT_SECRET_KEY:?...}` and sets
   `ENV=production`.
+
+## 10. Automation platform operations (Phases 1–6)
+
+- **Migration:** run `alembic upgrade head` before starting the updated API
+  (`c3d4e5f6a7b8_add_automation_platform_tables.py` is additive).
+- **Scheduler:** Celery beat runs in UTC. `daily-job-discovery` (default 07:00
+  `Asia/Kolkata` → 01:30 UTC), `daily-job-reports` (default 21:00 local →
+  15:30 UTC) and legacy Monday 08:00 UTC weekly reports are registered from
+  `DAILY_DISCOVERY_*` / `DAILY_REPORT_*`; disable via the `*_ENABLED` flags.
+  Local times are converted to fixed UTC offsets at startup (restart after DST
+  changes or use UTC).
+- **Persistence:** mount `GENERATED_DOCS_DIR` (default `./data/generated`) and
+  `CHROMA_PERSIST_DIR` on persistent storage; generated PDF/DOCX files are
+  per-user and never committed.
+- **Sources:** free sources need no keys; Adzuna is skipped unless
+  `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` are set. Provider credentials remain
+  backend-only and are never returned to the frontend. Unsupported platforms
+  (LinkedIn/Naukri/Indeed/Foundit/Wellfound/Cutshort) are imported via
+  manual/CSV/email channels.
+- **LLM optional:** all discovery, eligibility, scoring, reports, answers,
+  verification and document generation work without an LLM; configure
+  `LLM_BASE_URL`/`LLM_MODEL` for enhanced tailoring. `DISCOVERY_LLM_RERANK` is
+  off by default.
+- **Environment reference:** [`backend/.env.example`](../backend/.env.example)
+  and [`backend/.env.docker`](../backend/.env.docker); full details in
+  [`automation_platform.md`](automation_platform.md).

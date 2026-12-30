@@ -70,7 +70,8 @@ services:
         condition: service_started
     volumes:
       - ./backend:/app
-    # -B embeds Celery beat so weekly progress reports fire on schedule.
+    # -B embeds Celery beat so daily discovery, daily reports and weekly
+    # progress reports fire on schedule (UTC beat; local times converted).
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -B
 
   web:

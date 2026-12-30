@@ -59,3 +59,37 @@
 ## 6. Mobile
 
 - The upload, dashboard, and tracker views should be usable on mobile (React Native app is a natural extension given the existing mobile stack), but the application review/approval screen benefits from a larger viewport — flag this as a "best on desktop" screen if mobile layout gets cramped, rather than compressing the side-by-side comparison into something unreadable.
+
+## 7. Automation platform UI (implemented)
+
+Navigation: Dashboard, Jobs, Recommended, Saved, Applications, Resume Studio,
+Preferences, Reports, Settings, Upload Resume (responsive desktop links +
+mobile menu).
+
+- **Dashboard:** new jobs today, excellent/strong matches, awaiting review,
+  submitted, upcoming deadlines, top opportunities, daily discovery summary,
+  pending reviews, deadlines/interviews/follow-ups, recent notifications, source
+  issues, plus legacy resume/skill-gap cards.
+- **Jobs:** discovery run trigger + latest run stats, manual/CSV/email import
+  panel, legacy external search/catalog/matching.
+- **Recommended Jobs:** filters (classification, eligibility, min score, work
+  mode, source, saved), sorting, job cards with scores/classification/
+  eligibility/reasons/skills, save/exclude/create application.
+- **Saved Jobs:** saved/excluded tabs with remove/restore/apply.
+- **Applications:** preserves legacy badges/Approve/Withdraw/draft contract;
+  adds lazy review package with editable cover letter/tailored resume/answers,
+  variant approval, PDF/DOCX downloads, tracking form, status history, and a
+  status menu for extended lifecycle transitions.
+- **Resume Studio:** candidate profile, parsed resume JSON preview, tailored
+  package preview, prepare action, variant approval, document downloads.
+- **Preferences:** all preference lists/toggles, personal facts, sources,
+  salary/freshness, notification/automation switches, reset confirmation.
+- **Reports & Analytics:** weekly tab preserved, daily report tab, analytics tab
+  with Recharts time-series/pie/bar charts, ratio cards with sample-size
+  reliability, source performance table, domain/skill-gap summaries.
+- **Settings:** source enable/disable and health, credential requirement hints
+  (env-only), unsupported platforms with legitimate alternatives,
+  notifications read/read-all, account deletion confirmation.
+
+All new views include loading skeletons, empty states, accessible controls,
+error alerts and responsive layouts; legacy routes remain intact.

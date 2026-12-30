@@ -98,3 +98,17 @@ The orchestrator is a **stateful graph**, not a linear chain — it needs to bra
 - LLM hallucinating job requirements or resources → mitigate with grounded few-shot prompts and, where possible, retrieval-based grounding instead of open generation.
 - Job source API downtime → cache last-known postings, degrade gracefully rather than failing the whole pipeline.
 - Resume parsing errors on unusual formats → always show the user the parsed structure for confirmation before it feeds downstream agents.
+
+## 7. Automated job-hunting platform (Phases 1–6)
+
+The platform extends the above architecture without removing legacy components:
+
+- **Discovery pipeline** (`services/discovery.py`): per-user daily/manual runs, source adapters with retries/backoff/rate-limit handling, normalization, deduplication (`services/job_store.py`), eligibility/scoring (`services/eligibility.py`), notifications and daily report upsert. Idempotency is enforced by unique `DiscoveryRun.run_key`.
+- **Source layer** (`services/job_sources.py`): free fetchable APIs (Remotive, Arbeitnow, RemoteOK), optional env-gated Adzuna, and manual/email import channels. Unsupported platforms are declared explicitly with legitimate alternatives rather than scraped.
+- **Candidate profile & preferences** (`services/profile.py`, `services/preferences.py`): deterministic profile extraction from parsed resumes; user-editable preferences and personal facts.
+- **Application preparation** (`services/application_prep.py`, `application_answers.py`, `content_verification.py`, `documents.py`, `agents/application_agent.py`): tailored resume, cover letter, answers, verification, one upserted `ResumeVariant` per application, PDF/DOCX rendering and safe per-user document paths.
+- **Lifecycle & tracking** (`services/application_status.py`, `api/applications.py`): explicit transition graph, `applied` only from `approved`, append-only events, tracking fields and review package.
+- **Dashboard/reports/analytics** (`api/dashboard.py`, `services/daily_reports.py`, `services/reports.py`): persisted per-user aggregations, daily/weekly reports and analytics with explicit sample sizes.
+- **Scheduling** (`tasks/celery_app.py`, `tasks/analysis_tasks.py`): UTC Celery beat converting local discovery/report settings, with per-user failure isolation and autoretry.
+
+See [`docs/automation_platform.md`](automation_platform.md) for full details, formulas, API list and limitations.

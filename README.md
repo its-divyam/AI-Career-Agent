@@ -11,11 +11,18 @@ An AI-powered career assistant that parses resumes, identifies skill gaps agains
 - **Applications** — Draft → approve → apply → withdraw lifecycle with timestamps
 - **Background Tasks** — Celery-powered async analysis/matching/drafting with 202 + poll contract and automatic sync fallback when Redis is down
 - **External Job Search** — Live search across Remotive, Arbeitnow, and RemoteOK (free, no API keys) with one-click import
-- **AI Application Drafts** — Cover letter + tailored skills order generated per job; human must approve before apply
-- **Weekly Reports** — Celery beat generates a progress report every Monday (or on demand)
+- **Automated Daily Discovery** — Celery beat discovers jobs daily (default 07:00 Asia/Kolkata), normalizes and deduplicates them, evaluates eligibility and ranks matches per user; configurable sources, limits, retries and timezone
+- **Job Preferences & Candidate Profile** — Editable preferences (titles, domains, skills, locations, work modes, employment types, experience, salary, exclusions, sources, personal facts) plus deterministic profile extraction from the parsed resume
+- **Eligibility & Advanced Matching** — Criteria-based eligibility (`meets` / `does_not_meet` / `unknown` → eligible / needs review / ineligible), weighted suitability score, priority score, classification and explanations; legacy skill-overlap score preserved
+- **Legitimate Imports** — Manual paste, bulk JSON, CSV upload and job-alert email text/file imports for platforms without free public APIs (LinkedIn, Naukri, Indeed, Foundit, Wellfound, Cutshort are documented as unsupported; no scraping or anti-bot bypass)
+- **Tailored Application Packages** — Tailored resume, cover letter, common application answers with verification, PDF (fpdf2) + DOCX (python-docx) downloads, resume variants with approval status; unknown facts are flagged rather than fabricated
+- **Human-Controlled Tracking** — Extended lifecycle (discovered → shortlisted → drafted → needs_review → approved → applied → interview/assessment/offer/rejected/withdrawn/archived), `applied` only from `approved`, tracking fields (recruiter, notes, interview, follow-up, rejection reason), immutable event audit trail
+- **Dashboard, Notifications & Reports** — Overview dashboard with top opportunities, pending reviews, deadlines/interviews/follow-ups, daily discovery summary and source issues; in-app notifications; daily and weekly reports plus analytics with Recharts charts and sample-size-aware conversion ratios
 - **JWT Authentication** — Secure signup/login with bcrypt password hashing, timing-equalized login, and a signup password policy
-- **Security & Privacy** — Per-user rate limits, hardened uploads, account/resume deletion (including vector embeddings), audit trail for every application status change, prompt-injection-resistant LLM framing, security headers, and CI dependency scanning
+- **Security & Privacy** — Per-user rate limits, hardened uploads, safe document paths, account/resume deletion (including vector embeddings), audit trail for every application status change, prompt-injection-resistant LLM framing, security headers, and CI dependency scanning
 - **Accessible UI** — Design system with skeletons, empty states, toasts, keyboard focus rings, reduced-motion support, and responsive mobile/desktop layouts
+
+> Full automation-platform architecture, API, schema, source-status and limitation details: [`docs/automation_platform.md`](docs/automation_platform.md).
 
 ## Tech Stack
 
@@ -28,7 +35,10 @@ An AI-powered career assistant that parses resumes, identifies skill gaps agains
 | Resume Parsing | pdfplumber, python-docx, Ollama (LLM) |
 | Agents | LangGraph (analysis + matching graphs), ChromaDB RAG |
 | Background Jobs | Celery + Redis (with sync fallback) + beat scheduler |
-| External Jobs | Remotive, Arbeitnow, RemoteOK (httpx) |
+| External Jobs | Remotive, Arbeitnow, RemoteOK, optional Adzuna (httpx) |
+| Documents | fpdf2 (PDF), python-docx (DOCX) |
+| Analytics UI | Recharts |
+| Scheduling | Celery beat (UTC) + tzdata |
 | Migrations | Alembic |
 | Testing | pytest, pytest-asyncio, Vitest, React Testing Library |
 | Rate Limiting | slowapi (per-user keys) |
@@ -114,6 +124,29 @@ npm run dev
 | `GET` | `/api/v1/reports/weekly/latest` | Yes | Latest weekly report |
 | `GET` | `/api/v1/reports/weekly` | Yes | List weekly reports |
 | `GET` | `/api/v1/reports/weekly/{id}` | Yes | Report detail |
+| `POST` | `/api/v1/discovery/run` | Yes | Run job discovery now |
+| `GET` | `/api/v1/discovery/runs` / `latest` / `runs/{id}` | Yes | Discovery history and per-source runs |
+| `GET`/`PUT`/`PATCH` | `/api/v1/preferences` | Yes | Read/replace/patch job preferences |
+| `POST` | `/api/v1/preferences/reset` | Yes | Reset preferences to defaults |
+| `GET` | `/api/v1/profile` | Yes | Extracted candidate profile |
+| `GET` | `/api/v1/sources` | Yes | Source catalog, health, unsupported platforms |
+| `PATCH` | `/api/v1/sources/{source}` | Yes | Enable/disable fetchable source |
+| `GET` | `/api/v1/sources/{source}/health` | Yes | Source health detail |
+| `POST` | `/api/v1/jobs/import` / `import/bulk` / `import/csv` / `import/email` / `import/email/file` | Yes | Legitimate import channels |
+| `GET` | `/api/v1/jobs/recommended` / `saved` / `excluded` | Yes | Ranked, saved and excluded jobs |
+| `PATCH` | `/api/v1/jobs/{id}/state` | Yes | Save/exclude/restore job |
+| `GET` | `/api/v1/jobs/{id}/analysis` | Yes | Match/eligibility/skill-gap/application analysis |
+| `POST` | `/api/v1/applications/{id}/prepare` | Yes | Full package: draft, answers, verification, documents |
+| `GET` | `/api/v1/applications/{id}/review` | Yes | Human review package |
+| `GET`/`PATCH` | `/api/v1/applications/{id}/answers` / `answers/{key}` | Yes | Application answers |
+| `GET`/`PATCH` | `/api/v1/applications/{id}/variants` / `variants/{variant_id}` | Yes | Resume variants and approval |
+| `GET` | `/api/v1/applications/{id}/documents/{resume|cover_letter|answers}?format=pdf|docx` | Yes | Download generated documents |
+| `GET` | `/api/v1/applications/{id}/variants/{variant_id}/download` | Yes | Download variant file |
+| `POST` | `/api/v1/applications/{id}/regenerate-documents` | Yes | Regenerate resume PDF/DOCX |
+| `GET` | `/api/v1/dashboard/overview` | Yes | Dashboard aggregation |
+| `GET`/`PATCH`/`POST` | `/api/v1/notifications` (+ `/unread-count`, `/{id}/read`, `/read-all`) | Yes | In-app notifications |
+| `GET`/`POST` | `/api/v1/reports/daily` / `daily/latest` / `daily/generate` / `daily/{ref}` | Yes | Daily reports |
+| `GET` | `/api/v1/reports/analytics?days=30` | Yes | Analytics data |
 | `POST` | `/api/v1/tasks/skill-gap` | Yes | Async gap analysis (202 + poll) |
 | `POST` | `/api/v1/tasks/matches` | Yes | Async matching (202 + poll) |
 | `GET` | `/api/v1/tasks/{id}` | Yes | Task status (ownership-checked) |
@@ -129,11 +162,16 @@ npm run dev
 | `/login` | Login |
 | `/upload` | Drag-and-drop resume upload with ATS scoring |
 | `/skill-gap` | Side-by-side have/missing skills with recommendations + interview prep (background task + polling) |
-| `/dashboard` | Overview with stats and resume table |
-| `/jobs` | Job catalog + resume matching + external job search |
+| `/dashboard` | Overview: new jobs, excellent/strong matches, pending reviews, deadlines, top opportunities, discovery summary, notifications, source issues + legacy resume/skill-gap stats |
+| `/jobs` | Job catalog + matching + external search + discovery run + manual/CSV/email import |
+| `/jobs/recommended` | Ranked recommendations with filters, sorting, save/exclude, apply |
+| `/jobs/saved` | Saved and excluded jobs |
 | `/jobs/[id]` | Job detail, match check, apply |
-| `/applications` | Application tracker with AI drafts + lifecycle actions |
-| `/reports` | Weekly progress report (on-demand + Celery beat) |
+| `/applications` | Application tracker with lifecycle actions, review package, answers, documents, tracking details and status history |
+| `/resume-studio` | Candidate profile, parsed resume preview, tailored packages, variant approval and PDF/DOCX downloads |
+| `/preferences` | Job preferences, personal facts, sources and notification switches |
+| `/reports` | Weekly reports, daily reports and analytics charts/tables |
+| `/settings` | Job sources/health/unsupported platforms, notifications, account deletion |
 
 ## Project Structure
 
@@ -171,7 +209,7 @@ npm run dev
 │   │       ├── auth.py       # JWT + bcrypt
 │   │       ├── limits.py     # Per-user slowapi limiter
 │   │       └── dependencies.py   # Auth dependency
-│   ├── tests/                # 143 passing tests (incl. test_security.py)
+│   ├── tests/                # 188 passing tests (legacy + automation platform)
 │   ├── migrations/           # Alembic (baseline + 4 feature/security revisions)
 │   ├── init_db.py            # Create all tables (dev convenience)
 │   ├── seed_skills.py        # Seed 63 canonical skills
@@ -248,12 +286,23 @@ npm test
 #   per-user rate limits (429), resume/account deletion + vector cleanup,
 #   application audit events, security headers/CORS, production JWT fail-fast
 
-# Frontend tests cover (27 total):
+# Automation platform tests (45 new backend tests) cover:
+# - Discovery pipeline, idempotency, source adapters/retries/rate limits, preferences
+# - Legitimate imports (manual/bulk/CSV/email), dedup, source health/API
+# - Eligibility criteria, scoring weights/thresholds, skill gaps, matching API
+# - Tailored packages, answers, verification, PDF/DOCX rendering, path safety
+# - Lifecycle state machine, approval gate, tracking, events, ownership
+# - Dashboard overview, notifications, daily/weekly reports, analytics, scheduler/tasks
+
+# Frontend tests cover (67 total):
 # - useTaskPoll state machine (PENDING→SUCCESS, FAILURE, timeout, sync fallback)
-# - API client error mapping + auth/Content-Type headers
-# - Applications status badges + approve flow
+# - API client error mapping + auth/Content-Type headers + new endpoint contracts
+# - Applications status badges + approve flow (legacy contract preserved)
 # - UI primitives (Button loading/type, Badge tone, EmptyState, Field a11y, Toast)
-# - Nav (logged-out links, active route, logout, mobile menu)
+# - Nav (logged-out links, active route, logout, mobile menu) + responsive behavior
+# - Dashboard overview, recommended jobs filters/sorting/save/exclude, job discovery/imports
+# - Preferences editing/errors/reset, application review/tracking/downloads, resume studio
+# - Reports daily/weekly/analytics, settings sources/notifications, error states
 ```
 
 ## Database
@@ -288,6 +337,15 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/db  # production
 | `applications` | Application drafts with lifecycle status |
 | `application_events` | Immutable status-transition audit trail (from/to, actor, timestamp) |
 | `progress_reports` | Weekly progress reports (unique per user + week) |
+| `user_job_preferences` | Per-user discovery preferences and personal facts |
+| `discovery_runs` | Per-user discovery run ledger (idempotent `run_key`) |
+| `job_source_runs` | Per-source fetch telemetry and health |
+| `job_eligibilities` | Per-user/job eligibility criteria results |
+| `user_job_states` | Per-user saved/excluded job flags |
+| `daily_reports` | Per-user daily reports (unique user + date) |
+| `notifications` | In-app notifications |
+| `resume_variants` | Tailored resume variants with approval status and document paths |
+| `application_answers` | Generated/edited application answers and verification |
 
 ## Configuration
 
@@ -315,18 +373,53 @@ LLM_RERANK_TOP_N=10                  # only the top N candidates are re-ranked
 ADZUNA_APP_ID=                       # optional premium job source (skipped if unset)
 ADZUNA_APP_KEY=                      # optional premium job source (skipped if unset)
 ADZUNA_COUNTRY=in                    # ISO country code for the Adzuna API path
+GENERATED_DOCS_DIR=./data/generated  # per-user generated PDF/DOCX root
+DAILY_DISCOVERY_ENABLED=true         # daily job discovery beat task
+DAILY_DISCOVERY_HOUR=7               # local discovery time (default 07:00 Asia/Kolkata)
+DAILY_DISCOVERY_MINUTE=0
+DAILY_DISCOVERY_TIMEZONE=Asia/Kolkata
+DAILY_DISCOVERY_LIMIT_PER_SOURCE=25
+DAILY_REPORT_ENABLED=true            # daily report refresh beat task
+DAILY_REPORT_HOUR=21                 # local daily report time
+DAILY_REPORT_MINUTE=0
+JOB_STALE_AFTER_DAYS=60
+SOURCE_MAX_RETRIES=2
+SOURCE_RETRY_BACKOFF_SECONDS=0.5
+SOURCE_RATE_LIMIT_DELAY_SECONDS=1.0
+DISCOVERY_LLM_RERANK=false           # optional LLM explanation during discovery
+MATCH_WEIGHT_SKILL=0.30              # suitability weights (normalised if needed)
+MATCH_WEIGHT_ROLE=0.20
+MATCH_WEIGHT_EXPERIENCE=0.15
+MATCH_WEIGHT_EDUCATION=0.10
+MATCH_WEIGHT_LOCATION=0.10
+MATCH_WEIGHT_EMPLOYMENT=0.10
+MATCH_WEIGHT_FRESHNESS=0.05
+MATCH_THRESHOLD_EXCELLENT=80
+MATCH_THRESHOLD_STRONG=65
+MATCH_THRESHOLD_MODERATE=45
+MATCH_INELIGIBLE_CAP=20
 ```
+
+The complete annotated list is in [`backend/.env.example`](backend/.env.example);
+never commit a real `.env`.
 
 ### Background worker (production / docker compose)
 
 ```bash
 docker compose up -d redis db ollama
-celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -B   # -B = embedded beat (weekly reports)
+celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -B   # -B = embedded beat (daily discovery, daily reports, weekly reports)
 # Windows local dev (no prefork support):
 celery -A app.tasks.celery_app worker --pool=solo --loglevel=info -B
 ```
 
-Without Redis, task routes automatically run the same work synchronously.
+Beat runs in UTC and converts local discovery/report settings to UTC at
+startup. Without Redis, request-scoped tasks run synchronously and discovery can
+still be triggered from the Jobs page/API.
+
+```bash
+# Apply additive automation-platform migration before starting
+cd backend && python -m alembic upgrade head
+```
 
 ### Deployment
 
@@ -345,8 +438,11 @@ a registry exists. Production checklist:
   and `RATE_LIMIT_SEARCH`; add gateway-level throttling as well.
 - Extend the frontend CSP `connect-src` in `next.config.js` with the API origin.
 - Optionally set `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` for the premium job source.
+- Configure `GENERATED_DOCS_DIR` on a persistent volume (per-user generated PDF/DOCX); it is not committed.
+- Configure `DAILY_DISCOVERY_*` / `DAILY_REPORT_*` timezone and times as needed; beat uses fixed UTC offsets computed at startup.
 - Run the worker with `-B` (embedded beat) or a separate beat process.
 - Scrape `GET /metrics` (Prometheus text format) and watch `GET /health`.
+- See [`docs/automation_platform.md`](docs/automation_platform.md) for source limitations, matching formulas, document generation and security details.
 - Keep `pip-audit` / `npm audit` green in CI; remove documented ignores when
   upstream fixes ship.
 
@@ -389,6 +485,16 @@ a registry exists. Production checklist:
 - [x] Design system, accessible nav/layout, and all 10 pages polished without feature changes
 - [x] 143 backend tests (incl. 23 security) + 27 frontend tests; lint and build clean
 
+### Phase 6 (Done) — Automated Job-Hunting Platform
+- [x] Daily discovery scheduler, source adapters/retries/health, preferences, candidate profile
+- [x] Legitimate manual/CSV/email imports and explicit unsupported-platform documentation
+- [x] Eligibility evaluation, weighted suitability/priority scoring, classifications and explanations
+- [x] Tailored resume/cover-letter/answers generation with verification and PDF/DOCX downloads
+- [x] Human approval lifecycle, extended tracking, dashboard overview, notifications, daily reports and analytics
+- [x] Frontend sections for Overview, Recommended/Saved Jobs, Resume Studio, Preferences, Reports & Analytics, Settings
+- [x] 188 backend tests + 67 frontend tests; lint, type-check and production build clean
+- [x] Full platform documentation: [`docs/automation_platform.md`](docs/automation_platform.md)
+
 ## Project Report & Research Paper
 
 ### Abstract
@@ -417,11 +523,11 @@ Next.js, LLM Orchestration, Rate Limiting, Celery Beat, Security Hardening.
 
 | Metric | Value |
 |--------|-------|
-| Backend tests | **143 / 143** (23 security tests) |
-| Frontend tests | **27 / 27** |
-| Business API endpoints | **31** (+ `/health`, `/metrics`, OpenAPI) |
-| Database tables | **10** |
-| Frontend routes | 10 user-facing |
+| Backend tests | **188 / 188** (143 legacy incl. 23 security + 45 automation) |
+| Frontend tests | **67 / 67** |
+| Business API endpoints | **31 legacy + automation endpoints** (+ `/health`, `/metrics`, OpenAPI) |
+| Database tables | **19** (10 legacy + 9 automation tables) |
+| Frontend routes | 15 user-facing |
 | LLM prompts injection-hardened | 6 / 6 |
 | `npm run lint` / `npm run build` | clean |
 | `pip check` | clean |
