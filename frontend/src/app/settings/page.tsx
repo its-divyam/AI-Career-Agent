@@ -9,9 +9,12 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon, type IconName } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
+import clsx from "clsx";
 
 function sourceTone(item: SourceCatalogItem): "success" | "warning" | "neutral" | "danger" {
   if (item.kind === "unsupported") return "neutral";
@@ -19,6 +22,12 @@ function sourceTone(item: SourceCatalogItem): "success" | "warning" | "neutral" 
   if (item.requires_credentials && !item.configured) return "warning";
   if (item.last_failure_at) return "danger";
   return "neutral";
+}
+
+function sourceIcon(item: SourceCatalogItem): IconName {
+  if (item.kind === "unsupported") return "close";
+  if (item.supports_auto_fetch) return "radar";
+  return "mail";
 }
 
 export default function SettingsPage() {
@@ -143,68 +152,91 @@ export default function SettingsPage() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Settings</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Manage job sources, notifications and account data. Provider
-          credentials live only in backend environment variables and are never
-          returned to the browser.
-        </p>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Manage job sources, notifications and account data. Provider credentials live only in backend environment variables and are never returned to the browser."
+      />
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
           {error}
         </div>
       )}
 
       <Card>
-        <CardHeader title="Job sources" />
-        <CardBody className="space-y-5">
+        <CardHeader
+          title="Job sources"
+          description="Where daily discovery collects roles from"
+        />
+        <CardBody className="space-y-6">
           <div>
-            <h3 className="mb-2 text-sm font-semibold">Automated discovery sources</h3>
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-900">
+              <Icon name="radar" size={14} className="text-brand-500" />
+              Automated discovery sources
+            </h3>
             <ul className="space-y-3">
               {fetchable.map((item) => {
                 const enabled = enabledSources.includes(item.name);
                 return (
                   <li
                     key={item.name}
-                    className="flex flex-col gap-3 rounded-lg border border-gray-200 p-3 sm:flex-row sm:items-center sm:justify-between"
+                    className={clsx(
+                      "flex flex-col gap-3 rounded-xl border p-4 transition-colors sm:flex-row sm:items-center sm:justify-between",
+                      enabled ? "border-brand-200 bg-brand-50/30" : "border-ink-200"
+                    )}
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium">{item.label}</p>
-                        <Badge tone={sourceTone(item)}>{item.status}</Badge>
-                        {item.requires_credentials && (
-                          <Badge tone={item.configured ? "success" : "warning"}>
-                            {item.configured ? "configured" : "needs API keys"}
-                          </Badge>
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span
+                        aria-hidden="true"
+                        className={clsx(
+                          "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+                          enabled ? "bg-brand-100 text-brand-700" : "bg-ink-100 text-ink-500"
                         )}
-                        {item.last_failure_at && (
-                          <Badge tone="danger">recent failure</Badge>
+                      >
+                        <Icon name={sourceIcon(item)} size={15} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-ink-900">{item.label}</p>
+                          <Badge tone={sourceTone(item)} dot>
+                            {item.status}
+                          </Badge>
+                          {item.requires_credentials && (
+                            <Badge tone={item.configured ? "success" : "warning"}>
+                              {item.configured ? "configured" : "needs API keys"}
+                            </Badge>
+                          )}
+                          {item.last_failure_at && (
+                            <Badge tone="danger">recent failure</Badge>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-ink-500">{item.description}</p>
+                        {item.limitations && (
+                          <p className="mt-0.5 text-xs text-ink-400">{item.limitations}</p>
+                        )}
+                        {item.last_failure_at && item.last_error && (
+                          <p className="mt-1 flex items-start gap-1 text-xs text-rose-600">
+                            <Icon name="alert" size={11} className="mt-0.5 shrink-0" />
+                            Last error ({formatDate(item.last_failure_at)}): {item.last_error}
+                          </p>
+                        )}
+                        {item.last_run_at && (
+                          <p className="tnum mt-1 text-[11px] text-ink-400">
+                            Last run {formatDate(item.last_run_at)} · fetched{" "}
+                            {item.jobs_fetched_total ?? 0} · stored{" "}
+                            {item.jobs_stored_total ?? 0} · errors{" "}
+                            {item.error_count ?? 0}
+                          </p>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-gray-500">{item.description}</p>
-                      {item.limitations && (
-                        <p className="mt-1 text-xs text-gray-400">{item.limitations}</p>
-                      )}
-                      {item.last_failure_at && item.last_error && (
-                        <p className="mt-1 text-xs text-rose-600">
-                          Last error ({formatDate(item.last_failure_at)}): {item.last_error}
-                        </p>
-                      )}
-                      {item.last_run_at && (
-                        <p className="mt-1 text-[11px] text-gray-400">
-                          Last run {formatDate(item.last_run_at)} · fetched{" "}
-                          {item.jobs_fetched_total ?? 0} · stored{" "}
-                          {item.jobs_stored_total ?? 0} · errors{" "}
-                          {item.error_count ?? 0}
-                        </p>
-                      )}
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2 sm:pl-12">
                       {item.requires_credentials && !item.configured ? (
-                        <span className="text-xs text-gray-500">
+                        <span className="text-xs text-ink-500">
                           Set credentials in backend env
                         </span>
                       ) : (
@@ -226,16 +258,21 @@ export default function SettingsPage() {
           </div>
 
           {importChannels.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-sm font-semibold">Import channels (always available)</h3>
-              <ul className="space-y-2">
+            <div className="border-t border-ink-100 pt-5">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-900">
+                <Icon name="download" size={14} className="text-brand-500" />
+                Import channels (always available)
+              </h3>
+              <ul className="grid gap-3 md:grid-cols-2">
                 {importChannels.map((item) => (
-                  <li key={item.name} className="rounded-lg border border-gray-200 p-3">
+                  <li key={item.name} className="rounded-xl border border-ink-200 p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium">{item.label}</p>
-                      <Badge tone="success">available</Badge>
+                      <p className="text-sm font-semibold text-ink-900">{item.label}</p>
+                      <Badge tone="success" dot>
+                        available
+                      </Badge>
                     </div>
-                    <p className="mt-1 text-xs text-gray-500">{item.description}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-500">{item.description}</p>
                   </li>
                 ))}
               </ul>
@@ -243,24 +280,25 @@ export default function SettingsPage() {
           )}
 
           {unsupported.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-sm font-semibold">
+            <div className="border-t border-ink-100 pt-5">
+              <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-ink-900">
+                <Icon name="shield" size={14} className="text-ink-400" />
                 Platforms without free public APIs
               </h3>
-              <p className="mb-3 text-xs text-gray-500">
+              <p className="mb-3 text-xs leading-relaxed text-ink-500">
                 These platforms are documented as unsupported rather than scraped
                 or bypassed. Use the listed legitimate import alternative.
               </p>
-              <ul className="space-y-2">
+              <ul className="grid gap-3 md:grid-cols-2">
                 {unsupported.map((item) => (
-                  <li key={item.name} className="rounded-lg border border-gray-200 p-3">
+                  <li key={item.name} className="rounded-xl border border-ink-200 bg-ink-50/50 p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium">{item.label}</p>
+                      <p className="text-sm font-semibold text-ink-900">{item.label}</p>
                       <Badge tone="neutral">unsupported</Badge>
                     </div>
-                    <p className="mt-1 text-xs text-gray-500">{item.reason}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-500">{item.reason}</p>
                     {item.alternative && (
-                      <p className="mt-1 text-xs text-indigo-700">
+                      <p className="mt-1.5 text-xs font-medium text-brand-700">
                         Alternative: {item.alternative}
                       </p>
                     )}
@@ -269,9 +307,10 @@ export default function SettingsPage() {
                         href={item.homepage}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 inline-block text-xs text-indigo-600 hover:underline"
+                        className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"
                       >
-                        Open official site ↗
+                        Open official site
+                        <Icon name="external" size={11} />
                       </a>
                     )}
                   </li>
@@ -283,8 +322,10 @@ export default function SettingsPage() {
       </Card>
 
       <Card>
+        <div id="notifications" className="scroll-mt-24" />
         <CardHeader
           title={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
+          description="Match alerts, review reminders and deadline warnings"
           action={
             unreadCount > 0 ? (
               <Button
@@ -300,37 +341,47 @@ export default function SettingsPage() {
         />
         {notifications.length === 0 ? (
           <EmptyState
-            icon="🔔"
+            icon="bell"
             title="No notifications yet"
             description="Discovery matches, pending reviews and deadlines will appear here."
           />
         ) : (
-          <ul className="divide-y">
+          <ul className="divide-y divide-ink-100">
             {notifications.map((n) => (
               <li
                 key={n.notification_id}
-                className={`flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-start sm:justify-between sm:px-6 ${
-                  n.is_read ? "" : "bg-indigo-50/40"
-                }`}
+                className={clsx(
+                  "flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:px-6",
+                  !n.is_read && "bg-brand-50/40"
+                )}
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium">{n.title}</p>
-                    <Badge tone={n.is_read ? "neutral" : "brand"}>
-                      {n.is_read ? "read" : "unread"}
-                    </Badge>
-                    <Badge tone="neutral">{n.kind}</Badge>
+                <div className="flex min-w-0 items-start gap-3">
+                  <span
+                    aria-hidden="true"
+                    className={clsx(
+                      "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                      n.is_read ? "bg-ink-100 text-ink-400" : "bg-brand-100 text-brand-600"
+                    )}
+                  >
+                    <Icon name="bell" size={13} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium text-ink-900">{n.title}</p>
+                      <Badge tone={n.is_read ? "neutral" : "brand"}>
+                        {n.is_read ? "read" : "unread"}
+                      </Badge>
+                      <Badge tone="neutral">{n.kind}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-600">{n.body}</p>
+                    <p className="mt-0.5 text-[11px] text-ink-400">{formatDate(n.created_at)}</p>
                   </div>
-                  <p className="mt-1 text-xs text-gray-600">{n.body}</p>
-                  <p className="mt-1 text-[11px] text-gray-400">
-                    {formatDate(n.created_at)}
-                  </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2 sm:pl-11">
                   {n.link && (
                     <a
                       href={n.link}
-                      className="text-xs font-medium text-indigo-600 hover:underline"
+                      className="text-xs font-medium text-brand-600 hover:underline"
                     >
                       Open
                     </a>
@@ -352,10 +403,14 @@ export default function SettingsPage() {
         )}
       </Card>
 
-      <Card>
-        <CardHeader title="Account & privacy" />
+      <Card className="border-rose-200">
+        <CardHeader
+          title="Account & privacy"
+          description="This action is permanent"
+        />
         <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-gray-600">
+          <p className="flex items-start gap-2 text-sm leading-relaxed text-ink-600">
+            <Icon name="trash" size={15} className="mt-0.5 shrink-0 text-rose-500" />
             Deleting your account removes your resumes, parsed data, applications,
             matches, reports and vector embeddings.
           </p>

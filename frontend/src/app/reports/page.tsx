@@ -9,6 +9,10 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SelectField } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { StatCard } from "@/components/ui/StatCard";
+import { Tabs } from "@/components/ui/Tabs";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { AnalyticsPanel } from "@/components/AnalyticsPanel";
@@ -28,15 +32,6 @@ interface DailyReport {
   markdown?: string;
   created_at: string | null;
   updated_at: string | null;
-}
-
-function MetricCard({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 text-center shadow-sm transition-shadow hover:shadow-md">
-      <p className="text-2xl font-bold">{String(value ?? "—")}</p>
-      <p className="mt-1 text-xs text-gray-500">{label}</p>
-    </div>
-  );
 }
 
 export default function ReportsPage() {
@@ -146,61 +141,45 @@ export default function ReportsPage() {
   const dailyMetrics = (daily?.metrics ?? {}) as Record<string, unknown>;
 
   return (
-    <div className="animate-fade-in space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Reports &amp; Analytics</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Daily job-hunting summaries, weekly progress reports (automatic
-            Mondays) and analytics from your persisted activity.
-          </p>
-        </div>
-        {tab === "weekly" && (
-          <Button onClick={generate} loading={generating}>
-            {report ? "Regenerate this week" : "Generate report"}
-          </Button>
-        )}
-        {tab === "daily" && (
-          <Button onClick={generateDaily} loading={generatingDaily}>
-            {daily ? "Regenerate today" : "Generate daily report"}
-          </Button>
-        )}
-      </div>
+    <div className="animate-fade-in space-y-6">
+      <PageHeader
+        title="Reports & analytics"
+        description="Daily job-hunting summaries, weekly progress reports (automatic Mondays) and analytics from your persisted activity."
+        actions={
+          <>
+            {tab === "weekly" && (
+              <Button onClick={generate} loading={generating}>
+                <Icon name="refresh" size={14} />
+                {report ? "Regenerate this week" : "Generate report"}
+              </Button>
+            )}
+            {tab === "daily" && (
+              <Button onClick={generateDaily} loading={generatingDaily}>
+                <Icon name="refresh" size={14} />
+                {daily ? "Regenerate today" : "Generate daily report"}
+              </Button>
+            )}
+          </>
+        }
+      />
 
-      <div
-        role="tablist"
-        aria-label="Reports sections"
-        className="flex w-fit gap-1 rounded-lg border border-gray-200 bg-white p-1"
-      >
-        {(
-          [
-            ["weekly", "Weekly Reports"],
-            ["daily", "Daily Reports"],
-            ["analytics", "Analytics"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              tab === key
-                ? "bg-indigo-50 font-medium text-indigo-700"
-                : "text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Reports sections"
+        value={tab}
+        onChange={(key) => setTab(key as typeof tab)}
+        tabs={[
+          { key: "weekly", label: "Weekly Reports" },
+          { key: "daily", label: "Daily Reports" },
+          { key: "analytics", label: "Analytics" },
+        ]}
+      />
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
         >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
           {error}
         </div>
       )}
@@ -210,48 +189,45 @@ export default function ReportsPage() {
           {!report ? (
             <Card>
               <EmptyState
-                icon="📊"
+                icon="chart"
                 title="No report yet for this week"
                 description="Click Generate report to create one now, or wait for the Monday schedule."
               />
             </Card>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <MetricCard label="Resumes" value={metrics.resumes ?? 0} />
-                <MetricCard
-                  label="Skill-gap analyses"
-                  value={metrics.skill_gap_analyses ?? 0}
-                />
-                <MetricCard label="Matches" value={metrics.matches ?? 0} />
-                <MetricCard
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
+                <StatCard label="Resumes" value={metrics.resumes ?? 0} icon="fileText" tone="brand" />
+                <StatCard label="Skill-gap analyses" value={metrics.skill_gap_analyses ?? 0} icon="crosshair" tone="success" />
+                <StatCard label="Matches" value={metrics.matches ?? 0} icon="target" tone="info" />
+                <StatCard
                   label="Avg match score"
                   value={
                     metrics.avg_match_score != null
                       ? `${metrics.avg_match_score}%`
                       : "—"
                   }
+                  icon="trendingUp"
+                  tone="warning"
                 />
-                <MetricCard
-                  label="Applications"
-                  value={metrics.applications_total ?? 0}
-                />
-                <MetricCard label="Drafted" value={byStatus.drafted ?? 0} />
-                <MetricCard label="Approved" value={byStatus.approved ?? 0} />
-                <MetricCard label="Applied" value={byStatus.applied ?? 0} />
+                <StatCard label="Applications" value={metrics.applications_total ?? 0} icon="briefcase" tone="brand" />
+                <StatCard label="Drafted" value={byStatus.drafted ?? 0} icon="fileText" tone="neutral" />
+                <StatCard label="Approved" value={byStatus.approved ?? 0} icon="checkCircle" tone="success" />
+                <StatCard label="Applied" value={byStatus.applied ?? 0} icon="briefcase" tone="success" />
               </div>
 
               <Card>
-                <CardBody>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-semibold">
-                      Report — week of {report.week_start}
-                    </h2>
-                    <span className="text-xs text-gray-400">
+                <CardHeader
+                  title={`Report — week of ${report.week_start}`}
+                  description="Auto-generated narrative summary"
+                  action={
+                    <span className="text-xs text-ink-400">
                       generated {report.created_at ?? ""}
                     </span>
-                  </div>
-                  <pre className="whitespace-pre-wrap font-sans text-sm text-gray-700">
+                  }
+                />
+                <CardBody>
+                  <pre className="whitespace-pre-wrap rounded-xl bg-ink-50/80 p-4 font-sans text-sm leading-relaxed text-ink-700 ring-1 ring-inset ring-ink-100">
                     {report.markdown}
                   </pre>
                 </CardBody>
@@ -266,40 +242,30 @@ export default function ReportsPage() {
           {!daily ? (
             <Card>
               <EmptyState
-                icon="🗓️"
+                icon="calendar"
                 title="No daily report yet"
                 description="Click Generate daily report to create today's summary now, or wait for the daily schedule."
               />
             </Card>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <MetricCard
-                  label="Jobs discovered"
-                  value={dailyMetrics.jobs_discovered ?? 0}
-                />
-                <MetricCard
-                  label="Matches created"
-                  value={dailyMetrics.matches_created ?? 0}
-                />
-                <MetricCard
-                  label="Applications submitted"
-                  value={dailyMetrics.applications_submitted ?? 0}
-                />
-                <MetricCard
-                  label="Pending reviews"
-                  value={dailyMetrics.pending_reviews ?? 0}
-                />
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
+                <StatCard label="Jobs discovered" value={Number(dailyMetrics.jobs_discovered ?? 0)} icon="radar" tone="brand" />
+                <StatCard label="Matches created" value={Number(dailyMetrics.matches_created ?? 0)} icon="target" tone="success" />
+                <StatCard label="Applications submitted" value={Number(dailyMetrics.applications_submitted ?? 0)} icon="briefcase" tone="info" />
+                <StatCard label="Pending reviews" value={Number(dailyMetrics.pending_reviews ?? 0)} icon="clock" tone="warning" />
               </div>
               <Card>
-                <CardBody>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-semibold">Report — {daily.report_date}</h2>
-                    <span className="text-xs text-gray-400">
+                <CardHeader
+                  title={`Report — ${daily.report_date}`}
+                  action={
+                    <span className="text-xs text-ink-400">
                       updated {daily.updated_at ?? daily.created_at ?? ""}
                     </span>
-                  </div>
-                  <pre className="whitespace-pre-wrap font-sans text-sm text-gray-700">
+                  }
+                />
+                <CardBody>
+                  <pre className="whitespace-pre-wrap rounded-xl bg-ink-50/80 p-4 font-sans text-sm leading-relaxed text-ink-700 ring-1 ring-inset ring-ink-100">
                     {daily.markdown ?? "Loading markdown…"}
                   </pre>
                 </CardBody>
@@ -310,17 +276,20 @@ export default function ReportsPage() {
           <Card>
             <CardHeader title="Daily report history" />
             {dailyList.length === 0 ? (
-              <p className="px-5 py-4 text-sm text-gray-500 sm:px-6">
+              <p className="px-5 py-4 text-sm text-ink-500 sm:px-6">
                 No daily reports generated yet.
               </p>
             ) : (
-              <ul className="divide-y">
+              <ul className="divide-y divide-ink-100">
                 {dailyList.map((item) => (
                   <li
                     key={item.report_id}
                     className="flex items-center justify-between gap-3 px-5 py-3 text-sm sm:px-6"
                   >
-                    <span>{item.report_date}</span>
+                    <span className="flex items-center gap-2 text-ink-800">
+                      <Icon name="calendar" size={14} className="text-ink-400" />
+                      {item.report_date}
+                    </span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -356,19 +325,22 @@ export default function ReportsPage() {
               </SelectField>
             </div>
             {analytics && (
-              <p className="pb-2 text-xs text-gray-500">
+              <p className="pb-2 text-xs text-ink-500">
                 {analytics.range.start_date} → {analytics.range.end_date}
               </p>
             )}
           </div>
           {analyticsLoading && !analytics ? (
-            <p className="text-sm text-gray-500">Loading analytics…</p>
+            <p className="flex items-center gap-2 text-sm text-ink-500">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
+              Loading analytics…
+            </p>
           ) : analytics ? (
             <AnalyticsPanel data={analytics} />
           ) : (
             <Card>
               <EmptyState
-                icon="📈"
+                icon="chart"
                 title="No analytics available"
                 description="Analytics will appear once you have discovery runs, matches and applications."
               />

@@ -11,7 +11,7 @@ export function Card({
   return (
     <section
       className={clsx(
-        "overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm",
+        "overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-[0_1px_3px_rgba(16,24,40,0.05)]",
         className
       )}
     >
@@ -22,21 +22,28 @@ export function Card({
 
 export function CardHeader({
   title,
+  description,
   action,
   className,
 }: {
   title: ReactNode;
+  description?: ReactNode;
   action?: ReactNode;
   className?: string;
 }) {
   return (
     <div
       className={clsx(
-        "flex items-center justify-between gap-4 border-b border-gray-100 px-5 py-4 sm:px-6",
+        "flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 px-5 py-4 sm:px-6",
         className
       )}
     >
-      <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+      <div className="min-w-0">
+        <h2 className="text-[15px] font-semibold text-ink-900">{title}</h2>
+        {description && (
+          <p className="mt-0.5 text-xs text-ink-500">{description}</p>
+        )}
+      </div>
       {action}
     </div>
   );

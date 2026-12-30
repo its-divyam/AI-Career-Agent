@@ -8,8 +8,11 @@ import { isLoggedIn } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { SelectField, TextField } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import clsx from "clsx";
 
 const WORK_MODES = [
   { value: "remote", label: "Remote" },
@@ -106,25 +109,26 @@ function CheckGroup({
   onChange: (next: string[]) => void;
 }) {
   return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium text-gray-700">{label}</legend>
+    <fieldset className="space-y-2.5">
+      <legend className="text-[13px] font-medium text-ink-700">{label}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => {
           const checked = selected.includes(option.value);
           return (
             <label
               key={option.value}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${
+              className={clsx(
+                "inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors",
                 checked
-                  ? "border-indigo-300 bg-indigo-50 text-indigo-800"
-                  : "border-gray-200 bg-white text-gray-600"
-              }`}
+                  ? "border-brand-300 bg-brand-50 font-medium text-brand-800"
+                  : "border-ink-200 bg-white text-ink-600 hover:border-ink-300"
+              )}
             >
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => onChange(toggle(selected, option.value))}
-                className="h-4 w-4 rounded border-gray-300 text-indigo-600"
+                className="h-4 w-4 rounded border-ink-300 text-brand-600 focus:ring-brand-500/30"
               />
               {option.label}
             </label>
@@ -145,14 +149,30 @@ function BoolToggle({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-4 rounded-lg border border-gray-200 px-3 py-2 text-sm">
-      <span className="text-gray-700">{label}</span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 rounded border-gray-300 text-indigo-600"
-      />
+    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm transition-colors hover:border-ink-300">
+      <span className="text-ink-700">{label}</span>
+      <span className="relative inline-flex">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="peer sr-only"
+        />
+        <span
+          aria-hidden="true"
+          className={clsx(
+            "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-500",
+            checked ? "bg-brand-600" : "bg-ink-300"
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className={clsx(
+            "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform",
+            checked ? "translate-x-4" : "translate-x-0"
+          )}
+        />
+      </span>
     </label>
   );
 }
@@ -275,7 +295,11 @@ export default function PreferencesPage() {
 
   if (!prefs || !form) {
     return (
-      <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+      <div
+        role="alert"
+        className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+      >
+        <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
         {error || "Could not load preferences."}
       </div>
     );
@@ -283,23 +307,24 @@ export default function PreferencesPage() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Job Preferences</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Control which jobs discovery collects, how eligibility is evaluated,
-          and which personal facts are used for application answers.
-        </p>
-      </div>
+      <PageHeader
+        title="Job preferences"
+        description="Control which jobs discovery collects, how eligibility is evaluated, and which personal facts are used for application answers."
+      />
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
           {error}
         </div>
       )}
 
       <form onSubmit={save} className="space-y-6">
         <Card>
-          <CardHeader title="Roles, domains & skills" />
+          <CardHeader title="Roles, domains & skills" description="What the agent should look for" />
           <CardBody className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
               <TextField
@@ -329,7 +354,7 @@ export default function PreferencesPage() {
                 hint="Extra skills beyond your resume (comma-separated)"
               />
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 border-t border-ink-100 pt-4 md:grid-cols-2">
               <TextField
                 label="Excluded companies"
                 value={form.excluded_companies}
@@ -347,7 +372,7 @@ export default function PreferencesPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Work mode, employment & sources" />
+          <CardHeader title="Work mode, employment & sources" description="Filters applied to every discovery run" />
           <CardBody className="space-y-5">
             <CheckGroup
               label="Work modes"
@@ -373,7 +398,7 @@ export default function PreferencesPage() {
               selected={prefs.enabled_sources}
               onChange={(next) => updatePrefs({ enabled_sources: next })}
             />
-            <div className="grid gap-4 md:grid-cols-4">
+            <div className="grid gap-4 border-t border-ink-100 pt-5 md:grid-cols-4">
               <TextField
                 label="Minimum salary"
                 type="number"
@@ -406,8 +431,8 @@ export default function PreferencesPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Personal facts (used for eligibility & answers)" />
-          <CardBody className="space-y-4">
+          <CardHeader title="Personal facts" description="Used for eligibility checks and application answers" />
+          <CardBody>
             <div className="grid gap-4 md:grid-cols-2">
               <TextField
                 label="Candidate location"
@@ -460,8 +485,8 @@ export default function PreferencesPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Automation & notifications" />
-          <CardBody className="grid gap-3 md:grid-cols-2">
+          <CardHeader title="Automation & notifications" description="How the agent behaves between your visits" />
+          <CardBody className="grid gap-2.5 md:grid-cols-2">
             <BoolToggle
               label="Auto discovery enabled"
               checked={prefs.auto_discovery_enabled}
