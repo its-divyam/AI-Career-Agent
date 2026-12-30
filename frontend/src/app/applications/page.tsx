@@ -12,6 +12,22 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { ApplicationReviewPanel } from "@/components/ApplicationReviewPanel";
+
+const EXTRA_TRANSITIONS: Record<string, string[]> = {
+  discovered: ["shortlisted", "drafted", "withdrawn", "archived"],
+  shortlisted: ["drafted", "discovered", "withdrawn", "archived"],
+  drafted: ["approved", "needs_review", "withdrawn", "archived"],
+  needs_review: ["drafted", "approved", "withdrawn", "archived"],
+  approved: ["applied", "withdrawn", "archived"],
+  applied: ["assessment", "interview", "rejected", "withdrawn", "archived"],
+  assessment: ["interview", "offer", "rejected", "withdrawn", "archived"],
+  interview: ["offer", "rejected", "withdrawn", "archived"],
+  offer: ["rejected", "withdrawn", "archived"],
+  rejected: ["archived", "withdrawn"],
+  withdrawn: ["shortlisted", "archived"],
+  archived: ["withdrawn", "shortlisted"],
+};
 
 interface Application {
   application_id: string;
@@ -22,6 +38,7 @@ interface Application {
   job_title: string;
   company: string | null;
   created_at: string | null;
+  allowed_next_statuses?: string[] | null;
 }
 
 const NEXT_STATUS: Record<string, { label: string; to: string; variant: "primary" | "success" } | null> = {
@@ -31,14 +48,22 @@ const NEXT_STATUS: Record<string, { label: string; to: string; variant: "primary
   withdrawn: null,
 };
 
-function statusTone(status: string): "warning" | "brand" | "success" | "neutral" {
+function statusTone(
+  status: string
+): "warning" | "brand" | "success" | "neutral" | "danger" {
   switch (status) {
     case "approved":
+    case "interview":
+    case "assessment":
       return "brand";
     case "applied":
+    case "offer":
       return "success";
     case "withdrawn":
+    case "archived":
       return "neutral";
+    case "rejected":
+      return "danger";
     default:
       return "warning";
   }
@@ -51,6 +76,8 @@ export default function ApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const [statusMenuId, setStatusMenuId] = useState<string | null>(null);
   const [draftingId, setDraftingId] = useState<string | null>(null);
   const draftTask = useTaskPoll();
 
@@ -216,8 +243,67 @@ export default function ApplicationsPage() {
                         Withdraw
                       </Button>
                     )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setReviewId(reviewId === a.application_id ? null : a.application_id)
+                      }
+                      aria-expanded={reviewId === a.application_id}
+                    >
+                      {reviewId === a.application_id ? "Hide package" : "Review package"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setStatusMenuId(
+                          statusMenuId === a.application_id ? null : a.application_id
+                        )
+                      }
+                      aria-expanded={statusMenuId === a.application_id}
+                    >
+                      Change status
+                    </Button>
                   </div>
                 </div>
+                {statusMenuId === a.application_id && (
+                  <div className="flex flex-wrap items-center gap-2 border-t bg-gray-50/50 px-5 py-3 sm:px-6">
+                    <label
+                      htmlFor={`status-${a.application_id}`}
+                      className="text-xs font-medium text-gray-600"
+                    >
+                      Move to status
+                    </label>
+                    <select
+                      id={`status-${a.application_id}`}
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void setStatus(a.application_id, e.target.value);
+                          setStatusMenuId(null);
+                        }
+                      }}
+                      className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm"
+                    >
+                      <option value="">Choose status…</option>
+                      {(
+                        a.allowed_next_statuses ??
+                        EXTRA_TRANSITIONS[a.status] ?? []
+                      ).map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {reviewId === a.application_id && (
+                  <ApplicationReviewPanel
+                    applicationId={a.application_id}
+                    onChanged={() => void load()}
+                  />
+                )}
                 {expanded && a.draft_cover_letter && (
                   <div
                     id={`draft-${a.application_id}`}

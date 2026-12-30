@@ -187,3 +187,16 @@ In-process per worker — each worker process reports its own slice.
 
 ### GET /docs/openapi.json
 Live OpenAPI document served from the running app.
+
+## 10. Automation platform endpoints (Phases 1–6)
+
+All are under `/api/v1` and authenticated. Legacy endpoints/response shapes are preserved; new fields are additive.
+
+- **Discovery/preferences/profile/sources:** `POST /discovery/run`, `GET /discovery/runs`, `GET /discovery/latest`, `GET /discovery/runs/{run_id}`, `GET/PUT/PATCH /preferences`, `POST /preferences/reset`, `GET /profile`, `GET /sources`, `PATCH /sources/{source}`, `GET /sources/{source}/health`.
+- **Imports:** `POST /jobs/import`, `POST /jobs/import/bulk`, `POST /jobs/import/csv`, `POST /jobs/import/email`, `POST /jobs/import/email/file`.
+- **Recommendations/state:** `GET /jobs/recommended` (filters/sort/paging), `GET /jobs/saved`, `GET /jobs/excluded`, `PATCH /jobs/{job_id}/state`, `GET /jobs/{job_id}/analysis`.
+- **Applications:** `POST /applications/{id}/prepare`, `GET /applications/{id}/review`, `GET /applications/{id}/answers`, `PATCH /applications/{id}/answers/{question_key}`, `GET /applications/{id}/variants`, `GET/PATCH /applications/{id}/variants/{variant_id}`, `GET /applications/{id}/variants/{variant_id}/download?format=pdf|docx`, `POST /applications/{id}/regenerate-documents`, `GET /applications/{id}/documents/{resume|cover_letter|answers}?format=pdf|docx`.
+- **Dashboard/notifications/reports:** `GET /dashboard/overview`; `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/{id}`, `PATCH /notifications/{id}/read`, `POST /notifications/read-all`; `GET /reports/daily`, `GET /reports/daily/latest`, `POST /reports/daily/generate?report_date=YYYY-MM-DD`, `GET /reports/daily/{report_ref}`, `GET /reports/analytics?days=30`.
+- **Status lifecycle:** `discovered, shortlisted, drafted, needs_review, approved, applied, interview, assessment, offer, rejected, withdrawn, archived`; `applied` only from `approved`; same-state PATCH is a no-op; events are append-only.
+
+Detailed request/response notes and examples: [`automation_platform.md`](automation_platform.md).

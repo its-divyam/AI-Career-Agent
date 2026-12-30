@@ -13,11 +13,16 @@ import {
 } from "@/lib/auth";
 
 const LINKS = [
-  { href: "/upload", label: "Upload Resume" },
   { href: "/dashboard", label: "Dashboard" },
   { href: "/jobs", label: "Jobs" },
+  { href: "/jobs/recommended", label: "Recommended" },
+  { href: "/jobs/saved", label: "Saved" },
   { href: "/applications", label: "Applications" },
+  { href: "/resume-studio", label: "Resume Studio" },
+  { href: "/preferences", label: "Preferences" },
   { href: "/reports", label: "Reports" },
+  { href: "/settings", label: "Settings" },
+  { href: "/upload", label: "Upload Resume" },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -65,7 +70,7 @@ export default function Nav() {
         </Link>
 
         {/* Desktop links */}
-        <div className="hidden items-center gap-1 text-sm md:flex">
+        <div className="hidden flex-wrap items-center justify-end gap-1 text-sm md:flex">
           {loggedIn ? (
             <>
               {LINKS.map((l) => {
@@ -76,7 +81,7 @@ export default function Nav() {
                     href={l.href}
                     aria-current={active ? "page" : undefined}
                     className={clsx(
-                      "rounded-lg px-3 py-1.5 transition-colors",
+                      "whitespace-nowrap rounded-lg px-2.5 py-1.5 transition-colors lg:px-3",
                       active
                         ? "bg-indigo-50 font-medium text-indigo-700"
                         : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"

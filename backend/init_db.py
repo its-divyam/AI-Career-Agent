@@ -16,6 +16,16 @@ from app.models import (
     Application,
     ProgressReport,
     User,
+    UserJobPreference,
+    UserJobState,
+    DiscoveryRun,
+    JobSourceRun,
+    JobEligibility,
+    Notification,
+    DailyReport,
+    ApplicationEvent,
+    ApplicationAnswer,
+    ResumeVariant,
 )
 
 

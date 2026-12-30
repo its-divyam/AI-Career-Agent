@@ -67,3 +67,33 @@ Audit remediation mapped to the sections above. Verified by
 | §8 Logging & audit | New `application_events` table + `GET /applications/{id}/events` (from/to status, actor, timestamp). | **Open:** the `agent_runs` table proposed in §8 is not built. Agent failures are logged as summaries only; a dedicated run-history table remains future work. |
 | §9 Dependencies | Direct deps pinned to tested versions; risky transitive deps pinned; CI runs `pip-audit` (with documented ignores) and `npm audit --audit-level=high`. | **Known unfixable at audit time:** chromadb PYSEC-2026-311/3813/3814/3815, ecdsa PYSEC-2026-1325, python-jose PYSEC-2026-4298. Frontend: 0 high/critical; 16 moderate are dev-only ESLint/minimatch tooling. Remove ignores when upstream fixes ship. |
 | Infra | Backend security headers (nosniff, frame deny, referrer policy, permissions policy); Next.js CSP + headers; compose ports bound to `127.0.0.1`. | CSP `connect-src` must include the deployed API origin. |
+
+## 11. Automation platform security additions (Phases 1–6)
+
+- **Ownership:** all new resources (`user_job_preferences`, `discovery_runs`,
+  `job_source_runs`, `job_eligibilities`, `user_job_states`, `daily_reports`,
+  `notifications`, `resume_variants`, `application_answers`) are filtered by
+  `user_id`; cross-user access returns 404.
+- **Secrets:** source credentials (`ADZUNA_APP_ID`/`ADZUNA_APP_KEY`) stay in
+  backend env only; `/sources` reports only configured/available booleans and
+  env variable names, never values.
+- **Documents:** generated PDF/DOCX are written atomically under
+  `GENERATED_DOCS_DIR/{user_id}/` with sanitized names; download resolution
+  rejects path traversal, other users' paths and missing files.
+- **Imports:** source allow-list, upload size/row caps, URL/title validation,
+  and untrusted-content framing; no scraping/anti-bot bypass.
+- **Prompt injection:** job descriptions, imported content and resume text are
+  treated as untrusted data in every prompt; per-user evaluation never mixes
+  another user's private data.
+- **Approval & audit:** no auto-submit; `applied` is only reachable from
+  `approved`; same-state PATCH creates no event; `application_events` remains
+  append-only and records every real transition.
+- **Validation:** preferences enum/list/salary validation, tracking field
+  validation, status transition validation before mutation, and rate limits on
+  discovery trigger/import/prepare endpoints.
+- **Deletion:** account deletion cascades all new owned tables and vectors.
+- **Unsupported platforms:** LinkedIn/Naukri/Indeed/Foundit/Wellfound/Cutshort
+  are documented as unsupported with legitimate manual/CSV/email alternatives
+  instead of fake connectors or scraping.
+
+Details: [`automation_platform.md`](automation_platform.md).

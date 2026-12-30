@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import type { DiscoveryRunSummary } from "@/lib/api";
 import { isLoggedIn } from "@/lib/auth";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +13,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SelectField, TextField } from "@/components/ui/Field";
 import { PageSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { JobImportPanel } from "@/components/JobImportPanel";
+import { formatDate } from "@/lib/format";
 
 interface Job {
   job_id: string;
@@ -82,16 +85,29 @@ export default function JobsPage() {
   const [extErrors, setExtErrors] = useState<Record<string, string>>({});
   const [extSearching, setExtSearching] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
+  const [latestRun, setLatestRun] = useState<DiscoveryRunSummary | null>(null);
+  const [discovering, setDiscovering] = useState(false);
 
   async function load() {
     try {
-      const [jobsData, resumesData, matchesData] = await Promise.all([
+      const discoveryApi = (
+        api as unknown as {
+          discovery?: {
+            latest?: () => Promise<DiscoveryRunSummary>;
+          };
+        }
+      ).discovery;
+      const [jobsData, resumesData, matchesData, latest] = await Promise.all([
         api.jobs.list(),
         api.resume.list(),
         api.matches.list().catch(() => []),
+        discoveryApi?.latest
+          ? discoveryApi.latest().catch(() => null)
+          : Promise.resolve(null),
       ]);
       setJobs(jobsData);
       setResumes(resumesData);
+      setLatestRun(latest);
       if (resumesData.length > 0) setResumeId(resumesData[0].resume_id);
       if (matchesData.length > 0) {
         setMatches(
@@ -109,6 +125,27 @@ export default function JobsPage() {
       // silently fail — empty states render
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function runDiscovery() {
+    setDiscovering(true);
+    setError("");
+    try {
+      const res = await api.discovery.run();
+      const stats = (res.stats ?? {}) as Record<string, number>;
+      toast.success(
+        res.skipped
+          ? "Discovery already completed for today."
+          : `Discovery finished: ${stats.jobs_inserted ?? 0} new jobs, ${stats.matches_created ?? 0} matches.`
+      );
+      await load();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Discovery failed";
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setDiscovering(false);
     }
   }
 
@@ -191,6 +228,8 @@ export default function JobsPage() {
         salary_min: job.salary_min,
         salary_max: job.salary_max,
         salary_currency: job.salary_currency,
+        url: job.url,
+        posted_at: job.posted_at,
       });
       toast.success(`Imported “${job.title}”.`);
       await load();
@@ -209,12 +248,101 @@ export default function JobsPage() {
 
   return (
     <div className="animate-fade-in space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold">Jobs</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Match your resume against your catalog or search live job boards.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Jobs</h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Match your resume against your catalog or search live job boards.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/jobs/recommended"
+            className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+          >
+            Recommended Jobs
+          </Link>
+          <Link
+            href="/jobs/saved"
+            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Saved Jobs
+          </Link>
+          <Link
+            href="/preferences"
+            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Job Preferences
+          </Link>
+        </div>
       </div>
+
+      <Card>
+        <CardHeader
+          title="Daily job discovery"
+          action={
+            <Button
+              size="sm"
+              onClick={runDiscovery}
+              loading={discovering}
+              disabled={discovering}
+            >
+              {discovering ? "Running discovery…" : "Run discovery now"}
+            </Button>
+          }
+        />
+        <div className="space-y-3 px-5 py-4 sm:px-6">
+          <p className="text-xs text-gray-500">
+            Discovery fetches from your enabled free sources (Remotive, Arbeitnow,
+            RemoteOK, and Adzuna when configured), deduplicates jobs, evaluates
+            eligibility and ranks matches. It runs automatically every day.
+          </p>
+          {latestRun ? (
+            <div className="space-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  tone={
+                    latestRun.status === "completed"
+                      ? "success"
+                      : latestRun.status === "failed"
+                        ? "danger"
+                        : "warning"
+                  }
+                >
+                  {latestRun.status}
+                </Badge>
+                <span className="text-xs text-gray-500">
+                  {latestRun.trigger} run ·{" "}
+                  {formatDate(latestRun.finished_at ?? latestRun.started_at)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                {(
+                  [
+                    ["Fetched", Number(latestRun.stats?.jobs_fetched ?? 0)],
+                    ["Inserted", Number(latestRun.stats?.jobs_inserted ?? 0)],
+                    ["Duplicates", Number(latestRun.stats?.jobs_duplicates ?? 0)],
+                    ["Matches", Number(latestRun.stats?.matches_created ?? 0)],
+                  ] as [string, number][]
+                ).map(([label, value]) => (
+                  <div key={String(label)} className="rounded-lg bg-gray-50 p-2 text-center">
+                    <p className="text-base font-semibold">{String(value)}</p>
+                    <p className="text-gray-500">{label}</p>
+                  </div>
+                ))}
+              </div>
+              {latestRun.error && (
+                <p className="text-xs text-rose-600">{latestRun.error}</p>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500">
+              No discovery runs yet. Run discovery now or wait for the daily
+              schedule (default 07:00 Asia/Kolkata).
+            </p>
+          )}
+        </div>
+      </Card>
 
       {resumes.length === 0 ? (
         <Card>
@@ -402,6 +530,8 @@ export default function JobsPage() {
           )}
         </div>
       </Card>
+
+      <JobImportPanel onImported={() => void load()} />
 
       <Card>
         <CardHeader title={`All Jobs (${jobs.length})`} />

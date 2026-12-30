@@ -24,3 +24,4 @@ class Resume(Base):
     # its data); vector chunks are deleted explicitly in the API route.
     applications = relationship("Application", back_populates="resume", cascade="all, delete-orphan")
     skill_gap_results = relationship("SkillGapResult", back_populates="resume", cascade="all, delete-orphan")
+    variants = relationship("ResumeVariant", back_populates="resume", cascade="all, delete-orphan")

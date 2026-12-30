@@ -136,3 +136,14 @@ skills ||--o{ user_skills : referenced_by
 
 - Index `user_skills(user_id)`, `job_matches(user_id, match_score)`, and `applications(user_id, status)` — these are the hot query paths for the dashboard and tracker views.
 - `jobs(source, external_id)` should be a unique constraint to prevent duplicate ingestion from repeated API pulls.
+
+## 6. Automation platform schema (Phases 1–6)
+
+Implemented by Alembic revision `c3d4e5f6a7b8_add_automation_platform_tables.py` (additive; legacy columns/behaviour unchanged):
+
+- New tables: `user_job_preferences`, `discovery_runs` (unique `run_key`), `job_source_runs`, `job_eligibilities` (unique user+job), `user_job_states` (unique user+job), `daily_reports` (unique user+date), `notifications`, `resume_variants`, `application_answers` (unique application+question key).
+- Additive columns: `jobs` normalized/dedup/freshness fields; `job_matches` `suitability_score`, `priority_score`, `classification`, `eligibility_status`, `score_breakdown`, `evaluated_at`; `applications` tracking fields and `approved_at`/`applied_at`/`updated_at`.
+- Ownership: every new table carries `user_id` with per-user filtering in queries/endpoints and cascading cleanup on account deletion.
+- Legacy `job_matches.match_score` remains pure skill overlap; rich scoring/gap data lives in additive columns/`score_breakdown`.
+
+See [`automation_platform.md`](automation_platform.md) for the complete table/column list.

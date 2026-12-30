@@ -49,3 +49,32 @@ Don't assert exact string equality on LLM outputs. Instead:
 - Run unit + integration tests (with mocked LLM/API calls) on every PR.
 - Run the golden-set LLM evaluation on a schedule (e.g. nightly or on prompt changes) rather than every commit, since it's slower and costs real API calls.
 - Run dependency vulnerability scans as part of CI (see `security.md`).
+
+## 9. Automation platform test coverage (implemented)
+
+Current baseline: **188 backend tests** (`pytest tests/ -q`) and **67 frontend
+tests** (`npm test`), with `npm run lint` and `npm run build` clean.
+
+Backend additions (`backend/tests/test_automation_*.py`):
+
+- `test_automation_discovery.py` / `test_automation_imports_api.py`:
+  source adapters, retries/rate limits/partial failures, normalization,
+  dedup order, discovery idempotency, preferences validation, profile
+  extraction, manual/bulk/CSV/email imports, source health/API, unsupported
+  platform behavior.
+- `test_automation_matching.py`: eligibility criteria, month parsing,
+  sponsorship/location restrictions, scoring weights/thresholds, skill gap,
+  matching API additive fields, tailored package, answers, verification,
+  PDF/DOCX rendering/sanitization/path safety, review package.
+- `test_automation_tracking.py`: lifecycle transitions and invariants,
+  approval gate (`applied` only from `approved`), tracking/events/ownership,
+  dashboard overview, daily/weekly reports/upsert/analytics, scheduler helpers,
+  Celery task idempotency/user isolation/failure isolation.
+
+Frontend additions: API client contracts (discovery, preferences, imports,
+review/answers/variants/downloads, reports/analytics, sources/notifications,
+error details), dashboard overview, recommended filters/sorting/save/exclude,
+job discovery/imports, preferences edit/errors/reset, application review/
+tracking/downloads, resume studio preview/variant approval, reports
+daily/weekly/analytics, settings sources/notifications, responsive navigation.
+Legacy 143 backend + 27 frontend tests remain green.
