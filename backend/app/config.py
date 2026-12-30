@@ -84,6 +84,35 @@ class Settings(BaseSettings):
     # --- Generated documents (Phase 4) ---
     GENERATED_DOCS_DIR: str = "./data/generated"
 
+    # --- Resume intelligence: uploaded originals (kept for reparse) ---
+    UPLOADS_DIR: str = "./data/uploads"
+
+    # --- Resume intelligence: extraction (Phase 1) ---
+    RESUME_OCR_ENABLED: bool = True          # OCR only fires when the quality gate fails
+    RESUME_OCR_MAX_PAGES: int = 5            # resource limit for OCR runs
+    RESUME_OCR_DPI: int = 150                # rasterization DPI for OCR
+    RESUME_MIN_CHARS_PER_PAGE: int = 120     # below this a page looks "empty"
+
+    # --- Resume intelligence: parsing providers (Phase 9) ---
+    # local = built-in hybrid parser (default, no network). Commercial
+    # providers are strictly optional and require consent to send resumes
+    # to a third party.
+    RESUME_PARSER_PROVIDER: str = "local"
+    RESUME_PARSER_ALLOW_EXTERNAL: bool = False  # explicit user/ops consent gate
+    AFFINDA_API_KEY: str = ""
+    AFFINDA_BASE_URL: str = "https://api.affinda.com/v3"
+    RCHILLI_API_KEY: str = ""
+    RCHILLI_ACCOUNT_KEY: str = ""
+    RCHILLI_BASE_URL: str = "https://rest.rchilli.com"
+    PARSER_TIMEOUT_SECONDS: float = 45.0
+    PARSER_MAX_RETRIES: int = 2
+
+    # --- Resume intelligence: quality & ATS weights ---
+    # JSON objects; validated + normalized by app.services.scoring.
+    # Keys must match the category ids in scoring.CATEGORY registry.
+    QUALITY_WEIGHTS_JSON: str = ""
+    ATS_WEIGHTS_JSON: str = ""
+
     @property
     def allowed_origins_list(self) -> list[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]

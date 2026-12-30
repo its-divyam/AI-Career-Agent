@@ -1,5 +1,36 @@
 const API_BASE = "/api/v1";
 
+/** Prioritized improvement recommendation (resume intelligence). */
+export interface RecommendationItem {
+  issue: string;
+  importance: "critical" | "high" | "medium" | "low";
+  explanation: string;
+  evidence: string | null;
+  suggested_correction: string;
+  expected_benefit: string;
+  section: string | null;
+  id?: string;
+  created_at?: string | null;
+}
+
+/** One JD requirement matched against resume evidence. */
+export interface RequirementMatchItem {
+  requirement: string;
+  status:
+    | "exact_match"
+    | "strong_contextual_match"
+    | "partial_match"
+    | "missing"
+    | "insufficient_evidence";
+  match_type: string;
+  confidence: number;
+  evidence_text: string | null;
+  evidence_section: string | null;
+  evidence_kind: string | null;
+  warnings: string[];
+  score: number;
+}
+
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("token");
@@ -408,6 +439,151 @@ export const api = {
       request<{ resume_id: string; deleted: boolean }>(`/resumes/${id}`, {
         method: "DELETE",
       }),
+  },
+  resumeIntel: {
+    extraction: (id: string) =>
+      request<{
+        resume_id: string;
+        extraction_id: string | null;
+        status: string;
+        file_type: string | null;
+        extraction_method: string | null;
+        page_count: number;
+        quality: number;
+        parser_provider: string;
+        warnings: string[];
+        layout: Record<string, unknown>;
+        extracted_text: string | null;
+        created_at: string | null;
+        error: string | null;
+      }>(`/resumes/${id}/extraction`),
+    patchExtraction: (
+      id: string,
+      patch: {
+        contact?: Partial<Record<"name" | "email" | "phone" | "location", string>>;
+        summary?: string;
+        skills?: string[];
+      }
+    ) =>
+      request<{
+        resume_id: string;
+        updated: boolean;
+        version?: number;
+        changes: { path: string; before: unknown; after: unknown }[];
+        hint?: string;
+      }>(`/resumes/${id}/extraction`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }),
+    reparse: (id: string, useLlm = true) =>
+      request<{ task_id: string; status: string; result?: Record<string, unknown> }>(
+        `/resumes/${id}/reparse`,
+        { method: "POST", body: JSON.stringify({ use_llm: useLlm }) }
+      ),
+    runQuality: (id: string) =>
+      request<{ task_id: string; status: string; result?: Record<string, unknown> }>(
+        `/resumes/${id}/quality`,
+        { method: "POST" }
+      ),
+    getQuality: (id: string) =>
+      request<{
+        analysis_id: string;
+        resume_id: string;
+        total: number;
+        breakdown: {
+          total: number;
+          algorithm: string;
+          categories: {
+            category: string;
+            label: string;
+            weight: number;
+            score: number;
+            weighted: number;
+            details: string[];
+            warnings: string[];
+          }[];
+        };
+        issues: {
+          code: string;
+          severity: string;
+          field: string | null;
+          message: string;
+          suggestion: string | null;
+        }[];
+        recommendations: RecommendationItem[];
+        algorithm: string;
+        resume_version: number;
+        created_at: string | null;
+      }>(`/resumes/${id}/quality`),
+    runAts: (
+      id: string,
+      body: {
+        job_id?: string;
+        job_title?: string;
+        job_description?: string;
+        use_llm?: boolean;
+        use_semantic?: boolean;
+        reuse_latest?: boolean;
+      }
+    ) =>
+      request<{ task_id: string; status: string; result?: Record<string, unknown> }>(
+        `/resumes/${id}/ats/analyze`,
+        { method: "POST", body: JSON.stringify(body) }
+      ),
+    atsHistory: (id: string) =>
+      request<
+        {
+          analysis_id: string;
+          job_id: string | null;
+          job_title: string | null;
+          total: number;
+          algorithm: string;
+          resume_version: number;
+          created_at: string | null;
+        }[]
+      >(`/resumes/${id}/ats/history`),
+    getAts: (id: string, analysisId: string) =>
+      request<{
+        analysis_id: string;
+        resume_id: string;
+        job_id: string | null;
+        job_title: string | null;
+        total: number;
+        breakdown: {
+          total: number;
+          algorithm: string;
+          categories: {
+            category: string;
+            label: string;
+            weight: number;
+            score: number;
+            weighted: number;
+            details: string[];
+            warnings: string[];
+          }[];
+        };
+        requirement_matches: RequirementMatchItem[];
+        missing_required: string[];
+        missing_preferred: string[];
+        warnings: string[];
+        algorithm: string;
+        resume_version: number;
+        created_at: string | null;
+      }>(`/resumes/${id}/ats/${analysisId}`),
+    recommendations: (id: string) =>
+      request<{ resume_id: string; recommendations: RecommendationItem[] }>(
+        `/resumes/${id}/recommendations`
+      ),
+    revisions: (id: string) =>
+      request<
+        {
+          id: string;
+          resume_version: number;
+          reason: string;
+          changes: unknown;
+          created_at: string | null;
+        }[]
+      >(`/resumes/${id}/revisions`),
   },
   skillGap: {
     list: () =>

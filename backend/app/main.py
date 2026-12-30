@@ -12,6 +12,7 @@ from app.config import settings
 from app.api import (
     auth,
     resume,
+    resume_intel,
     skill_gap,
     health,
     jobs,
@@ -107,6 +108,9 @@ async def access_log_and_timing(request: Request, call_next):
 app.include_router(health.router)
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
 app.include_router(resume.router, prefix=settings.API_V1_PREFIX)
+# Multi-segment intelligence routes first so they never shadow the
+# single-segment /resumes/{resume_id} legacy routes.
+app.include_router(resume_intel.router, prefix=settings.API_V1_PREFIX)
 app.include_router(skill_gap.router, prefix=settings.API_V1_PREFIX)
 app.include_router(jobs.router, prefix=settings.API_V1_PREFIX)
 app.include_router(applications.router, prefix=settings.API_V1_PREFIX)

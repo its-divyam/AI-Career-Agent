@@ -2,6 +2,43 @@
 
 An AI-powered career assistant that parses resumes, identifies skill gaps against target roles, and provides personalized project/resource recommendations — all with a human-in-the-loop approach.
 
+## Resume Intelligence & ATS Engine (2026 upgrade)
+
+The resume pipeline was rebuilt into an explainable, evidence-based intelligence platform while preserving every existing feature and API contract:
+
+- **Advanced extraction** (`app/services/extraction.py`) — PyMuPDF-first PDF extraction with column-aware reading order (two-column resumes), pdfplumber fallback, python-docx tables, TXT support, and a quality-gated Tesseract OCR fallback for scanned PDFs. Every run records method, page stats, warnings and a 0–1 quality score.
+- **Hybrid parsing** (`app/services/resume_parser.py`) — deterministic section splitting + regex contact/date extraction + taxonomy skill scanning, optionally refined by the configured Ollama LLM. Anti-hallucination merge: every LLM value must be traceable to the source text or it is dropped and logged as an issue. Dates are normalized and ambiguous ranges are flagged, never invented.
+- **Canonical schema** (`app/schemas/resume_canonical.py`) — every important field carries evidence (source section, source quote, confidence, verified flag). Legacy `parsed_json` keys are preserved for all existing consumers.
+- **Skill taxonomy** (`app/data/skill_taxonomy.py`) — 199 canonical skills across 13 categories with 398 aliases; ambiguous abbreviations (`cv`, `gc`, `go`, `r`) require context; one shared normalizer for parsing, ATS, matching, gaps and tailoring.
+- **Resume Quality Score** (`app/services/quality_engine.py`) — deterministic, job-independent, weighted (contact 5 / structure 15 / skills 15 / experience 20 / projects 15 / education 10 / impact 10 / formatting 10) with experience-aware redistribution for fresh graduates.
+- **Job-specific ATS engine** (`app/services/ats_engine.py`) — parses job descriptions into mandatory vs preferred requirements (`app/services/jd_parser.py`), matches each requirement to resume evidence with statuses (`exact / strong contextual / partial / missing / insufficient evidence`) via the shared matcher (`app/services/requirement_matcher.py`), and scores through the centralized weighted scoring service (`app/services/scoring.py`). Fully deterministic — the same resume + JD always yields the same score.
+- **Evidence & recommendations** — every matched requirement returns the supporting resume quote and section; recommendations are prioritized (critical → low), cite evidence, and never suggest claiming a skill the candidate doesn't have.
+- **User corrections** — `PATCH /resumes/{id}/extraction` applies audited field corrections (revision history in `resume_revisions`); corrected fields become verified ground truth.
+- **Optional third-party parsers** (`app/services/parser_providers.py`) — Affinda / RChilli behind one interface, strictly config-driven, gated behind `RESUME_PARSER_ALLOW_EXTERNAL`; local-only processing remains the default and third-party output passes through the same validation pipeline.
+- **New API surface** — `POST /resumes/{id}/reparse`, `GET|PATCH /resumes/{id}/extraction`, `GET|POST /resumes/{id}/quality`, `POST /resumes/{id}/ats/analyze`, `GET /resumes/{id}/ats/{analysis_id}`, `GET /resumes/{id}/ats/history`, `GET /resumes/{id}/recommendations`, `POST /jobs/{id}/requirements/analyze`. Heavy work runs through Celery (`career.reparse_resume`, `career.ats_analyze`, `career.quality_analyze`) with the same inline-fallback contract as existing tasks.
+- **New tables** — `resume_extractions`, `resume_quality_analyses`, `ats_analyses`, `resume_recommendations`, `resume_revisions` (additive Alembic migration `a1b2c3d4e5f7`; no existing table altered).
+- **Resume Studio** — scores overview (quality vs job ATS, clearly separated), quality breakdown with strengths/weaknesses, ATS dashboard with per-requirement evidence quotes, prioritized recommendations, extraction viewer, and an extracted-field editor with low-confidence highlighting.
+
+### New environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RESUME_OCR_ENABLED` | `true` | Allow the OCR fallback (only fires when the quality gate fails) |
+| `RESUME_OCR_MAX_PAGES` | `5` | Resource limit for OCR runs |
+| `RESUME_OCR_DPI` | `150` | Rasterization DPI for OCR |
+| `RESUME_MIN_CHARS_PER_PAGE` | `120` | Text-density threshold that triggers fallbacks |
+| `RESUME_PARSER_PROVIDER` | `local` | `local` \| `affinda` \| `rchilli` |
+| `RESUME_PARSER_ALLOW_EXTERNAL` | `false` | Explicit consent gate for third-party parsing |
+| `AFFINDA_API_KEY` / `AFFINDA_BASE_URL` | — | Optional Affinda integration |
+| `RCHILLI_API_KEY` / `RCHILLI_ACCOUNT_KEY` / `RCHILLI_BASE_URL` | — | Optional RChilli integration |
+| `PARSER_TIMEOUT_SECONDS` / `PARSER_MAX_RETRIES` | `45` / `2` | Provider request limits |
+| `QUALITY_WEIGHTS_JSON` / `ATS_WEIGHTS_JSON` | built-in | Optional weight overrides (validated; must sum to 100) |
+| `UPLOADS_DIR` | `./data/uploads` | Local storage of original uploads (enables reparse) |
+
+### Benchmark
+
+`python scripts/benchmark_parsing.py --n 60` evaluates the deterministic pipeline (LLM off) over a synthetic dataset (PDF single/two-column, DOCX, TXT, fresh graduates, experienced candidates). Latest run: contact/experience/education/date fields F1 = 1.0, skills F1 = 0.92 (contextual evidence included), projects F1 = 0.97, ATS determinism 60/60 identical repeat runs. Details in `backend/benchmark_report.json`.
+
 ## Features
 
 - **Resume Upload & Parsing** — PDF/DOCX upload with LLM-powered structured extraction (skills, experience, projects, education) and ATS compatibility scoring
@@ -32,7 +69,7 @@ An AI-powered career assistant that parses resumes, identifies skill gaps agains
 | Database | SQLite (local dev) / PostgreSQL (production) |
 | Frontend | Next.js 16, React 19, Tailwind CSS |
 | Auth | JWT (python-jose), bcrypt |
-| Resume Parsing | pdfplumber, python-docx, Ollama (LLM) |
+| Resume Parsing | PyMuPDF + pdfplumber (PDF), python-docx (DOCX), Tesseract OCR fallback, Ollama (LLM) |
 | Agents | LangGraph (analysis + matching graphs), ChromaDB RAG |
 | Background Jobs | Celery + Redis (with sync fallback) + beat scheduler |
 | External Jobs | Remotive, Arbeitnow, RemoteOK, optional Adzuna (httpx) |
