@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { SelectField, TextField } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
 import { useToast } from "@/components/ui/Toast";
 
 const IMPORT_SOURCES = [
@@ -22,17 +23,17 @@ const IMPORT_SOURCES = [
 
 function Summary({ summary }: { summary: ImportSummary }) {
   return (
-    <div className="rounded-lg border border-indigo-100 bg-indigo-50/60 p-3 text-xs text-indigo-900">
+    <div className="rounded-xl border border-brand-100 bg-brand-50/60 p-3.5">
       <div className="flex flex-wrap gap-2">
-        <Badge tone="success">inserted {summary.inserted}</Badge>
-        <Badge tone="brand">updated {summary.updated}</Badge>
-        <Badge tone="neutral">duplicates {summary.duplicates}</Badge>
+        <Badge tone="success" dot>inserted {summary.inserted}</Badge>
+        <Badge tone="brand" dot>updated {summary.updated}</Badge>
+        <Badge tone="neutral" dot>duplicates {summary.duplicates}</Badge>
         {summary.rejected > 0 && (
-          <Badge tone="danger">rejected {summary.rejected}</Badge>
+          <Badge tone="danger" dot>rejected {summary.rejected}</Badge>
         )}
       </div>
       {summary.errors.length > 0 && (
-        <ul className="mt-2 list-inside list-disc space-y-0.5 text-rose-700">
+        <ul className="mt-2 list-inside list-disc space-y-0.5 text-xs text-rose-700">
           {summary.errors.slice(0, 5).map((err) => (
             <li key={err.index}>
               Row {err.index + 1}: {err.error}
@@ -141,30 +142,27 @@ export function JobImportPanel({ onImported }: { onImported?: () => void }) {
     <Card>
       <CardHeader
         title="Import jobs (manual, CSV, email)"
-        action={
-          <Badge tone="neutral">No scraping or anti-bot bypass</Badge>
-        }
+        description="LinkedIn, Naukri, Indeed, Foundit, Wellfound and Cutshort have no free public APIs — import them legitimately by pasting a URL or description, uploading a CSV, or pasting job-alert emails."
+        action={<Badge tone="neutral"><Icon name="shield" size={11} className="mr-0.5" />No scraping</Badge>}
       />
       <CardBody className="space-y-6">
-        <p className="text-xs text-gray-500">
-          LinkedIn, Naukri, Indeed, Foundit, Wellfound and Cutshort have no free
-          public job APIs, so they are imported legitimately by pasting a URL or
-          description, uploading a CSV, or pasting job-alert emails.
-        </p>
-
         {error && (
           <p
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+            className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700"
           >
+            <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
             {error}
           </p>
         )}
         {summary && <Summary summary={summary} />}
 
-        <form onSubmit={submitManual} className="space-y-3">
-          <h3 className="text-sm font-semibold">Paste a job</h3>
-          <div className="grid gap-3 md:grid-cols-2">
+        <form onSubmit={submitManual} className="space-y-4">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+            <Icon name="fileText" size={14} className="text-brand-500" />
+            Paste a job
+          </h3>
+          <div className="grid gap-4 md:grid-cols-2">
             <SelectField
               label="Import source"
               value={source}
@@ -201,67 +199,72 @@ export function JobImportPanel({ onImported }: { onImported?: () => void }) {
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://..."
           />
-          <div className="space-y-1">
-            <label
-              htmlFor="manual-job-description"
-              className="block text-sm font-medium text-gray-700"
-            >
-              Description
-            </label>
-            <textarea
-              id="manual-job-description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-              placeholder="Paste the job description (treated as untrusted data)"
-            />
-          </div>
+          <TextField
+            label="Description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Paste the job description (treated as untrusted data)"
+          />
           <Button type="submit" loading={busy} disabled={busy}>
+            <Icon name="download" size={14} />
             Import job
           </Button>
         </form>
 
-        <div className="grid gap-6 border-t pt-5 md:grid-cols-2">
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold">Upload CSV</h3>
-            <p className="text-xs text-gray-500">
+        <div className="grid gap-6 border-t border-ink-100 pt-6 md:grid-cols-2">
+          <div className="space-y-3">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+              <Icon name="folder" size={14} className="text-brand-500" />
+              Upload CSV
+            </h3>
+            <p className="text-xs leading-relaxed text-ink-500">
               Columns: title, company, location, description, url, source,
               external_id, salary_min, salary_max, salary_currency.
             </p>
-            <input
-              ref={csvInput}
-              type="file"
-              accept=".csv,text/csv"
-              aria-label="Upload jobs CSV"
-              onChange={(e) => uploadCsv(e.target.files?.[0] ?? null)}
-              disabled={busy}
-              className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
-            />
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ink-300 px-4 py-6 text-sm text-ink-500 transition-colors hover:border-brand-300 hover:bg-brand-50/40">
+              <Icon name="upload" size={16} className="text-brand-500" />
+              Choose a CSV file
+              <input
+                ref={csvInput}
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="Upload jobs CSV"
+                onChange={(e) => uploadCsv(e.target.files?.[0] ?? null)}
+                disabled={busy}
+                className="sr-only"
+              />
+            </label>
           </div>
-          <form onSubmit={submitEmail} className="space-y-2">
-            <h3 className="text-sm font-semibold">Paste job-alert email</h3>
+          <form onSubmit={submitEmail} className="space-y-3">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+              <Icon name="mail" size={14} className="text-brand-500" />
+              Paste job-alert email
+            </h3>
             <textarea
               aria-label="Job alert email text"
               value={emailText}
               onChange={(e) => setEmailText(e.target.value)}
               rows={3}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              className="w-full rounded-lg border border-ink-300 bg-white px-3 py-2 text-sm text-ink-900 shadow-[0_1px_2px_rgba(16,24,40,0.04)] placeholder:text-ink-400 transition-colors focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10"
               placeholder="Paste email text or upload an exported .eml/.txt file"
             />
             <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" variant="secondary" size="sm" loading={busy}>
                 Import email text
               </Button>
-              <input
-                ref={emailFileInput}
-                type="file"
-                accept=".eml,.txt,text/plain,message/rfc822"
-                aria-label="Upload job alert email file"
-                onChange={(e) => uploadEmailFile(e.target.files?.[0] ?? null)}
-                disabled={busy}
-                className="max-w-[180px] text-xs text-gray-600 file:mr-2 file:rounded-lg file:border-0 file:bg-gray-100 file:px-2 file:py-1 file:text-xs file:font-medium file:text-gray-700"
-              />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-ink-300 bg-white px-3 py-1.5 text-xs font-medium text-ink-600 transition-colors hover:bg-ink-50">
+                <Icon name="upload" size={12} />
+                Upload .eml / .txt
+                <input
+                  ref={emailFileInput}
+                  type="file"
+                  accept=".eml,.txt,text/plain,message/rfc822"
+                  aria-label="Upload job alert email file"
+                  onChange={(e) => uploadEmailFile(e.target.files?.[0] ?? null)}
+                  disabled={busy}
+                  className="sr-only"
+                />
+              </label>
             </div>
           </form>
         </div>

@@ -10,7 +10,10 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SelectField } from "@/components/ui/Field";
+import { Icon } from "@/components/ui/Icon";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { PageSkeleton } from "@/components/ui/Skeleton";
+import { Tabs } from "@/components/ui/Tabs";
 import { useToast } from "@/components/ui/Toast";
 import { JobCardView } from "@/components/JobCard";
 
@@ -105,52 +108,32 @@ export default function SavedJobsPage() {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Saved Jobs</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Jobs you bookmarked, plus roles you excluded from recommendations.
-          </p>
-        </div>
-        <Link
-          href="/jobs/recommended"
-          className="text-sm font-medium text-indigo-600 hover:underline"
-        >
-          Browse recommendations →
-        </Link>
-      </div>
+      <PageHeader
+        title="Saved jobs"
+        description="Jobs you bookmarked, plus roles you excluded from recommendations."
+        actions={
+          <Link
+            href="/jobs/recommended"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-300 bg-white px-3.5 py-2 text-sm font-medium text-ink-700 shadow-sm transition-colors hover:bg-ink-50"
+          >
+            Browse recommendations
+            <Icon name="arrowRight" size={14} />
+          </Link>
+        }
+      />
 
-      <div className="flex flex-wrap items-end gap-3">
-        <div role="tablist" aria-label="Saved jobs views" className="flex gap-1 rounded-lg border border-gray-200 bg-white p-1">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "saved"}
-            onClick={() => setTab("saved")}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              tab === "saved"
-                ? "bg-indigo-50 font-medium text-indigo-700"
-                : "text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            Saved ({saved.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "excluded"}
-            onClick={() => setTab("excluded")}
-            className={`rounded-md px-3 py-1.5 text-sm ${
-              tab === "excluded"
-                ? "bg-indigo-50 font-medium text-indigo-700"
-                : "text-gray-600 hover:bg-gray-50"
-            }`}
-          >
-            Excluded ({excluded.length})
-          </button>
-        </div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <Tabs
+          label="Saved jobs views"
+          value={tab}
+          onChange={(key) => setTab(key as "saved" | "excluded")}
+          tabs={[
+            { key: "saved", label: "Saved", count: saved.length },
+            { key: "excluded", label: "Excluded", count: excluded.length },
+          ]}
+        />
         {resumes.length > 0 && (
-          <div className="w-64">
+          <div className="w-full max-w-xs">
             <SelectField
               label="Resume for new applications"
               value={resumeId}
@@ -169,8 +152,9 @@ export default function SavedJobsPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+          className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
         >
+          <Icon name="alert" size={15} className="mt-0.5 shrink-0" />
           {error}
         </div>
       )}
@@ -178,7 +162,7 @@ export default function SavedJobsPage() {
       {jobs.length === 0 ? (
         <Card>
           <EmptyState
-            icon={tab === "saved" ? "🔖" : "🚫"}
+            icon={tab === "saved" ? "bookmark" : "close"}
             title={tab === "saved" ? "No saved jobs yet" : "No excluded jobs"}
             description={
               tab === "saved"
@@ -188,7 +172,7 @@ export default function SavedJobsPage() {
             action={
               <Link
                 href="/jobs/recommended"
-                className="text-sm font-medium text-indigo-600 hover:underline"
+                className="text-sm font-medium text-brand-600 hover:underline"
               >
                 Open Recommended Jobs →
               </Link>

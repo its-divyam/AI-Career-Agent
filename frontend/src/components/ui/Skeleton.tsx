@@ -5,7 +5,7 @@ export function Skeleton({ className }: { className?: string }) {
     <div
       aria-hidden="true"
       className={clsx(
-        "relative overflow-hidden rounded-md bg-gray-200/70",
+        "relative overflow-hidden rounded-md bg-ink-200/70",
         className
       )}
     >
@@ -18,7 +18,7 @@ export function StatSkeleton() {
   return (
     <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
       {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="rounded-xl border bg-white p-6">
+        <div key={i} className="rounded-2xl border border-ink-200 bg-white p-6">
           <Skeleton className="mx-auto h-8 w-14" />
           <Skeleton className="mx-auto mt-3 h-3 w-24" />
         </div>
@@ -31,7 +31,7 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="space-y-3" aria-hidden="true">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="rounded-xl border bg-white p-5">
+        <div key={i} className="rounded-2xl border border-ink-200 bg-white p-5">
           <Skeleton className="h-4 w-1/3" />
           <Skeleton className="mt-3 h-3 w-2/3" />
         </div>

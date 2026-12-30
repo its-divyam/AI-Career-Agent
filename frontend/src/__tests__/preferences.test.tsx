@@ -73,7 +73,7 @@ describe("PreferencesPage", () => {
   it("loads and saves edited preferences", async () => {
     const user = userEvent.setup();
     render(<PreferencesPage />);
-    expect(await screen.findByText("Job Preferences")).toBeInTheDocument();
+    expect(await screen.findByText("Job preferences")).toBeInTheDocument();
 
     const titles = screen.getByLabelText("Preferred job titles");
     await user.clear(titles);
@@ -101,7 +101,7 @@ describe("PreferencesPage", () => {
     );
     const user = userEvent.setup();
     render(<PreferencesPage />);
-    await screen.findByText("Job Preferences");
+    await screen.findByText("Job preferences");
     await user.click(screen.getByRole("button", { name: "Save preferences" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "salary_min cannot be greater than salary_max"
@@ -112,7 +112,7 @@ describe("PreferencesPage", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
     render(<PreferencesPage />);
-    await screen.findByText("Job Preferences");
+    await screen.findByText("Job preferences");
     await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
     await waitFor(() => expect(api.preferences.reset).toHaveBeenCalled());
     confirmSpy.mockRestore();

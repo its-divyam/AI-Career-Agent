@@ -16,19 +16,19 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800 shadow-sm",
+    "bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800 shadow-sm",
   secondary:
-    "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 active:bg-gray-100",
-  ghost: "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+    "border border-ink-300 bg-white text-ink-700 hover:bg-ink-50 active:bg-ink-100",
+  ghost: "text-ink-600 hover:bg-ink-100 hover:text-ink-900",
   danger: "bg-rose-600 text-white hover:bg-rose-700 active:bg-rose-800 shadow-sm",
   success:
     "bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 shadow-sm",
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "text-xs px-3 py-1.5 gap-1.5",
-  md: "text-sm px-4 py-2 gap-2",
-  lg: "text-base px-6 py-3 gap-2",
+  sm: "text-xs px-3 py-1.5 gap-1.5 rounded-md",
+  md: "text-sm px-4 py-2 gap-2 rounded-lg",
+  lg: "text-base px-6 py-3 gap-2 rounded-lg",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -51,7 +51,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={clsx(
-        "inline-flex items-center justify-center rounded-lg font-medium transition-colors",
+        "inline-flex items-center justify-center font-medium transition-colors",
         "disabled:cursor-not-allowed disabled:opacity-50",
         VARIANTS[variant],
         SIZES[size],

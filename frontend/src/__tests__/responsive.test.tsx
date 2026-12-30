@@ -32,6 +32,12 @@ vi.mock("next/image", () => ({
   ),
 }));
 
+vi.mock("@/lib/api", () => ({
+  api: {
+    notifications: { unreadCount: vi.fn().mockRejectedValue(new Error("offline")) },
+  },
+}));
+
 import Nav from "@/components/Nav";
 import { setToken } from "@/lib/auth";
 
@@ -41,25 +47,32 @@ beforeEach(() => {
 });
 
 describe("responsive navigation", () => {
-  it("hides desktop links on small screens and exposes a mobile menu", async () => {
+  it("renders a fixed desktop sidebar and a mobile drawer behind one trigger", async () => {
     setToken("test-token");
     const user = userEvent.setup();
     render(<Nav />);
 
-    const dashboard = screen.getByRole("link", { name: "Dashboard" });
-    const desktopLinks = dashboard.closest("div");
-    expect(desktopLinks?.className).toContain("hidden");
-    expect(desktopLinks?.className).toContain("md:flex");
+    // Desktop sidebar: hidden by default, shown from the lg breakpoint up.
+    const sidebar = screen.getByRole("link", { name: "Dashboard" }).closest("aside");
+    expect(sidebar?.className).toContain("hidden");
+    expect(sidebar?.className).toContain("lg:flex");
 
+    // The drawer trigger is only visible below the lg breakpoint.
     const trigger = screen.getByRole("button", { name: "Open menu" });
-    expect(trigger.className).toContain("md:hidden");
+    expect(trigger.className).toContain("lg:hidden");
+
     await user.click(trigger);
-    const mobileMenu = document.getElementById("mobile-menu");
-    expect(mobileMenu?.className).toContain("md:hidden");
-    expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2);
+    const drawer = document.getElementById("mobile-menu");
+    expect(drawer?.className).toContain("lg:hidden");
+    // Both the sidebar and the drawer expose the same nav items.
+    expect(screen.getAllByRole("link", { name: "Recommended" })).toHaveLength(2);
     expect(screen.getAllByRole("link", { name: "Recommended" })[1]).toHaveAttribute(
       "href",
       "/jobs/recommended"
     );
+
+    // The same trigger becomes the close control (it sits above the drawer).
+    await user.click(screen.getByRole("button", { name: "Close menu" }));
+    expect(screen.getAllByRole("link", { name: "Recommended" })).toHaveLength(1);
   });
 });
